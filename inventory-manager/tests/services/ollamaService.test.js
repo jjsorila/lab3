@@ -6,7 +6,7 @@ it('sends configurable models, temperature and disabled thinking to Ollama', asy
   const service = createOllamaService({ fetchImpl, env });
   expect(await service.chat({ messages: [], tools: [{ type: 'function' }], modelOverride: 'override', signal: new AbortController().signal })).toMatchObject({ content: 'ok' });
   const [url, options] = fetchImpl.mock.lastCall; expect(url).toBe('http://ollama/api/chat');
-  expect(JSON.parse(options.body)).toMatchObject({ model: 'override', think: false, stream: false, options: { temperature: 0.1 }, tools: [{ type: 'function' }] });
+  expect(JSON.parse(options.body)).toMatchObject({ model: 'override', think: false, stream: false, options: { temperature: 0.05 }, tools: [{ type: 'function' }] });
   await service.chat({ messages: [] }); expect(JSON.parse(fetchImpl.mock.lastCall[1].body).model).toBe('local-tool-model');
 });
 it('omits unsupported options when not configured and reports bad responses', async () => {

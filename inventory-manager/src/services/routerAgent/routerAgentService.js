@@ -1,7 +1,7 @@
 import { createGuardrailsService } from '../guardrails.js';
 import { createRouterTools } from '../../tools/routerTools.js';
 import { buildRouterSystemPrompt, buildHybridSynthesisPrompt } from './prompt.js';
-import { extractRouteDecision, inferDomainRoute, createRouteCalls, registryRole } from './routing.js';
+import { extractRouteDecision, inferDomainRoute, createRouteCalls, registryRole, hasFaqIntent } from './routing.js';
 const fallback = 'I could not safely route that request. Please ask about internal stock or supplier stock, prices, or delivery.';
 const greeting = /^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[\s!.,?]*$/i;
 const resultFor = (reply) => ({ reply, toolsUsed: [], routesUsed: [] });
@@ -18,6 +18,7 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       await routerStatus();
       if (greeting.test(input)) return resultFor('Hello! I can help with internal game inventory, supplier stock, wholesale prices, and delivery times.');
       const inferredRoute = inferDomainRoute(input, supplierNames);
+      const needsFaq = hasFaqIntent(input) && Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq');
       if (inferredRoute === 'policy' && !Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq')) {
         return resultFor('Store policies are within the portal’s scope, but no policy source is configured in this lab. I can verify inventory, wholesale prices, and supplier lead times.');
       }
@@ -28,7 +29,7 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       let calls = message.tool_calls;
       if (!Array.isArray(calls) || !calls.length) {
         const decision = extractRouteDecision(message.content, Object.values(agentRegistry).map(registryRole));
-        const route = ['supplier', 'both'].includes(inferredRoute) ? inferredRoute : decision?.route && decision.route !== 'none' ? decision.route : inferredRoute;
+        const route = needsFaq ? (inferredRoute === 'policy' || !inferredRoute ? 'faq' : inferredRoute) : ['supplier', 'both'].includes(inferredRoute) ? inferredRoute : decision?.route && decision.route !== 'none' ? decision.route : inferredRoute;
         calls = createRouteCalls(route, agentRegistry, input);
         if (!calls.length) return resultFor(inferredRoute ? fallback : 'I can help with game inventory and suppliers. Please ask about stock, prices, comparisons, or delivery times.');
       }
@@ -59,6 +60,15 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       if (inferredRoute === 'both') for (const call of createRouteCalls('both', agentRegistry, input)) {
         const name = call.function.name;
         if (!routes.has(name) || registryRole(agentRegistry[name]) === 'supplier') routes.set(name, { name, worker: agentRegistry[name], query: input });
+      }
+      if (needsFaq) {
+        // Repair omitted policy/stock workers while keeping routing registry-driven.
+        const role = inferredRoute === 'policy' || !inferredRoute ? 'faq' : inferredRoute;
+        routes.clear();
+        for (const route of [...new Set([role, 'faq'])]) for (const call of createRouteCalls(route, agentRegistry, input)) {
+          const name = call.function.name;
+          routes.set(name, { name, worker: agentRegistry[name], query: input });
+        }
       }
       const selected = [...routes.values()];
       const workers = selected.map(({ worker }) => worker);
@@ -91,7 +101,7 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
         synthesisUnavailable = true;
       }
       // Preserve verified worker facts even if small-model synthesis adds numbers or drops a warning.
-      const reply = results.map((result, index) => `${workers[index].name}:\n\n${result.reply}`).join('\n\n');
+      const reply = results.map((result) => result.reply.trim().replace(/[.!?]+$/, '')).join('; ') + '.';
       return { reply, toolsUsed, routesUsed, ...(synthesisUnavailable ? { synthesisUnavailable: true } : {}) };
     }
   };

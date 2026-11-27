@@ -1,6 +1,6 @@
 export function createOllamaService({ fetchImpl = fetch, env = process.env } = {}) {
   return {
-    async chat({ messages, tools, modelOverride, signal, temperature = 0.1 }) {
+    async chat({ messages, tools, modelOverride, signal, temperature = 0.05 }) {
       const response = await fetchImpl(`${env.OLLAMA_BASE_URL || 'http://localhost:11434'}/api/chat`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.any([AbortSignal.timeout(Number(env.OLLAMA_TIMEOUT_MS || 120000)), ...signal ? [signal] : []]),

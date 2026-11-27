@@ -3,7 +3,7 @@ import { formatInventoryReply, requiredStatusCalls } from '../../src/services/in
 const product = { name: 'Game', price: 10, stock: 0, status: 'out_of_stock' };
 const format = (name, result) => formatInventoryReply([{ name, result }]);
 it('formats verified catalog, status and lookup results including empty and ambiguous matches', () => {
-  expect(format('get_product_stock', { found: true, product })).toContain('0 units — $10.00 — Out of Stock');
+  expect(format('get_product_stock', { found: true, product })).toContain('0 units in stock at $10.00 (Out of Stock)');
   expect(format('get_product_stock', { found: false, message: 'Missing' })).toBe('Missing');
   expect(format('get_product_stock', { found: false, message: 'Ambiguous', matches: ['A', 'B'] })).toContain('Options: A, B.');
   expect(format('list_products', { products: [product] })).toContain('Current catalog');

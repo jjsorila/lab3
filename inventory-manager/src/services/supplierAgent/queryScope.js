@@ -1,7 +1,8 @@
 import { normalizeProductName } from '../supplierClientService.js';
 export function requestedSupplierProduct(query) {
   const quoted = query.match(/["“]([^"”]+)["”]/);
-  const match = quoted || query.match(/\b(?:has|have|carry|sell)\s+(.+?)(?:\s+(?:in\s+)?stock|\s+available|[?!]|$)/i)
+  const match = quoted || query.match(/\b(?:is|are)\s+(.+?)\s+(?:in stock|available)\b/i)
+    || query.match(/\b(?:has|have|carry|sell)\s+(.+?)(?:\s+(?:in\s+)?stock|\s+available|[?!]|$)/i)
     || query.match(/\b(?:for|about|stock of|price of)\s+(.+?)(?:[?!]|$)/i)
     || query.match(/\bcompare\s+(.+?)(?:\s+(?:stock|prices?|across|between|at)|[?!]|$)/i)
     || query.match(/\b(?:low on|restock)\s+(.+?)(?:[—–,;!?]|\s+(?:from|stock)|$)/i)

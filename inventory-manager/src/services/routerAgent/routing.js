@@ -25,16 +25,20 @@ export function extractRouteDecision(content, additionalRoutes = []) {
   return null;
 }
 export function inferDomainRoute(query, supplierNames = []) {
-  const supplier = /\b(suppl\w*|vendors?|wholesale|lead[\s-]*times?|deliver\w*|restock\w*|replenish\w*)\b/i.test(query)
+  const supplier = /\b(suppl\w*|vendors?|wholesale|lead[\s-]*times?|restock\w*|replenish\w*)\b/i.test(query)
     || supplierNames.some((name) => name.trim() && query.toLowerCase().includes(name.toLowerCase()));
-  const inventory = /\b(stock|inventor\w*|warehouse|catalog\w*|games?|prices?|pricing|costs?|compar\w*|cheaper|expensive|availability|available|copies|units?)\b/i.test(query);
+  const inventory = (hasFaqIntent(query) ? /\b(stock|inventor\w*|availability|available)\b/i : /\b(stock|inventor\w*|warehouse|catalog\w*|games?|prices?|pricing|costs?|compar\w*|cheaper|expensive|availability|available|copies|units?)\b/i).test(query);
   const internal = /\b(?:our|my|internal|store|warehouse)(?:['’]s)?\s+(?:stock|inventory|prices?|pricing|catalog|availability)\b/i.test(query)
     || /\b(?:do we have|do you have|we have|check our|in[ -]house|store\s+(?:vs\.?|versus))\b/i.test(query)
     || /\bstock\s+(?:at|in)\s+(?:our\s+)?(?:store|warehouse)\b/i.test(query);
-  const policy = /\b(polic\w*|refund\w*|returns?|exchanges?|warrant\w*)\b/i.test(query);
+  const policy = hasFaqIntent(query);
   if (policy && !supplier && !inventory) return 'policy';
   if (supplier) return internal && inventory ? 'both' : 'supplier';
   return inventory ? 'inventory' : null;
+}
+export function hasFaqIntent(query) {
+  return /\b(polic\w*|refund\w*|returns?|exchanges?|warrant\w*|pre[ -]?order\w*|order\w*|shipping|pickup|pick[ -]up|payment\w*|digital codes?|age verification|store hours|support|trading|trade[ -]?in)\b/i.test(query)
+    || /\bhow\b.*\b(restock|replenish)\b|\brestock\w*\s+polic\w*/i.test(query);
 }
 export function registryRole(worker) { return worker.id.replace(/_agent$/, ''); }
 export function createRouteCalls(route, agentRegistry, query) {

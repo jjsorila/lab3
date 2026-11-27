@@ -6,7 +6,7 @@ const missing = (result) => `${result.message}${result.matches?.length ? ` Optio
 export function formatInventoryReply(executed) {
   return executed.map(({ name, result }) => {
     switch (name) {
-      case 'get_product_stock': return result.found ? productLine(result.product) : missing(result);
+      case 'get_product_stock': return result.found ? `${result.product.name} has ${result.product.stock} units in stock at ${money(result.product.price)} (${statuses[result.product.status]}).` : missing(result);
       case 'list_products': return result.products.length ? `Current catalog:\n\n${result.products.map(productLine).join('\n')}` : 'The internal catalog is empty.';
       case 'get_inventory_by_status': return `${statuses[result.status]}:\n\n${result.products.length ? result.products.map(productLine).join('\n') : 'No games match this status.'}`;
       case 'compare_inventory_products':

@@ -37,8 +37,8 @@ it('samples only the supplier at a light temperature and runs a language-only se
   const tools = createSupplierTools({ supplierClient: { getSupplierProductStock: vi.fn().mockResolvedValue(found) } });
   const agent = createSupplierAgentService({ model: 'worker', ollamaService, tools, supplierNames: ['North Supply'] });
   const reply = await agent.handleQuery('Which supplier has Game stock?');
-  expect(reply.reply).toContain('Let’s weigh your options.'); expect(reply.reply).toContain('5 units');
-  expect(ollamaService.chat.mock.calls.every(([options]) => options.temperature === 0.3)).toBe(true);
+  expect(reply.reply).toContain('North Supply has 5 units of Game'); expect(reply.reply).not.toContain('Let’s weigh your options.');
+  expect(ollamaService.chat.mock.calls.every(([options]) => options.temperature === 0.05)).toBe(true);
   expect(ollamaService.chat.mock.lastCall[0].tools).toBeUndefined();
   expect(JSON.parse(ollamaService.chat.mock.lastCall[0].messages[1].content).verifiedFacts).toContain('Game:');
 });

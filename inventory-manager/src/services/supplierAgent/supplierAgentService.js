@@ -1,6 +1,6 @@
 import { createGuardrailsService } from '../guardrails.js';
 import { buildSupplierSystemPrompt, buildSupplierPhrasingPrompt } from './prompt.js';
-import { formatSupplierReply } from './formatReply.js';
+import { formatSupplierReply, formatNamedSupplierReply } from './formatReply.js';
 import { createAgentRunnerService } from '../agentRunner.js';
 import { requestedSupplierProduct, scopeSupplierResults } from './queryScope.js';
 import { renderSupplierPhrasing } from './phrasing.js';
@@ -13,8 +13,8 @@ export function createSupplierAgentService({ agentRunner, ollamaService, tools, 
       const cleanHistory = guardrails.sanitizeHistory(history);
       const currentModel = model || env.SUPPLIER_MODEL;
       if (!currentModel) throw new Error('Set SUPPLIER_MODEL in the root .env.');
-      const temperature = Number(env.SUPPLIER_TEMPERATURE || 0.3);
-      if (!Number.isFinite(temperature) || temperature < 0.25 || temperature > 0.35) throw new Error('SUPPLIER_TEMPERATURE must be between 0.25 and 0.35.');
+      const temperature = Number(env.SUPPLIER_TEMPERATURE || 0.05);
+      if (!Number.isFinite(temperature) || temperature < 0 || temperature > 0.1) throw new Error('SUPPLIER_TEMPERATURE must be between 0 and 0.1.');
       await onStatus({ state: 'active', agent: this.name, model: currentModel, label: `${this.name} - ${currentModel}` });
       const unsupported = /\b(bins?|aisles?|shelf locations?|warehouse locations?|tracking(?:\s+(?:numbers?|ids?|codes?))?|polic\w*|refund\w*|returns?)\b/i.test(input);
       const boundary = 'Supplier data includes availability, stock, wholesale prices, and lead times. Warehouse bin locations, live tracking numbers, and store policies are not provided.';
@@ -45,7 +45,7 @@ export function createSupplierAgentService({ agentRunner, ollamaService, tools, 
       const facts = formatSupplierReply(selected);
       const entities = [...supplierNames, productName, ...selected.flatMap(({ result }) => [result.productName, ...result.suppliers.flatMap((supplier) => [supplier.supplier, ...(supplier.products || []).map((item) => item.name)])])].filter(Boolean);
       const productNames = [productName, ...selected.flatMap(({ result }) => [result.productName, ...result.suppliers.flatMap((supplier) => [supplier.name, ...(supplier.products || []).map((item) => item.name)])])].filter(Boolean);
-      const reply = facts ? renderSupplierPhrasing(result.reply, facts, entities, productNames) : result.reply;
+      const reply = productName && selected.length ? formatNamedSupplierReply(selected) : facts ? renderSupplierPhrasing(result.reply, facts, entities, productNames) : result.reply;
       return { ...result, reply: unsupported ? `${reply}\n\n${boundary}` : reply };
     }
   };

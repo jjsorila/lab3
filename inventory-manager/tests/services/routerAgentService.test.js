@@ -145,3 +145,44 @@ describe('router', () => {
     expect((await router.handleQuery('supplier stock')).routesUsed).toEqual([]); expect(inventory.handleQuery).not.toHaveBeenCalled();
   });
 });
+
+describe('Lab 3 FAQ routing', () => {
+  const faqRoute = 'delegate_to_faq_agent';
+  function withFaq() {
+    const context = setup();
+    const faq = { id: 'faq_agent', name: 'FAQ Agent', model: 'worker', handleQuery: vi.fn().mockResolvedValue({ reply: 'A $10 refundable deposit reserves a copy.', toolsUsed: ['search_faq_docs'] }) };
+    context.agentRegistry[faqRoute] = faq;
+    return { ...context, faq };
+  }
+  it('repairs incorrect and missing routes for policy questions without unrelated inventory', async () => {
+    for (const query of ['How do I preorder GTA 6 online?', 'What is your return policy for games?', 'What is your policy on trading in used consoles?', 'shipping timelines', 'store hours', 'age verification']) {
+      const { router, inventory, faq, ollamaService } = withFaq();
+      ollamaService.chat.mockResolvedValue({ tool_calls: [call(inv)] });
+      expect((await router.handleQuery(query)).routesUsed).toEqual([faqRoute]);
+      expect(inventory.handleQuery).not.toHaveBeenCalled(); expect(faq.handleQuery.mock.lastCall[0]).toBe(query);
+      ollamaService.chat.mockResolvedValue({ content: 'bad JSON' });
+      expect((await router.handleQuery(query)).routesUsed).toEqual([faqRoute]);
+    }
+  });
+  it('starts inventory and FAQ concurrently and emits a combined badge while preserving facts', async () => {
+    const { router, inventory, faq, ollamaService } = withFaq();
+    let release; const latch = new Promise((resolve) => { release = resolve; });
+    inventory.handleQuery.mockImplementation(async () => { await latch; return { reply: 'GTA 6 has 3 units in stock.', toolsUsed: ['stock'] }; });
+    faq.handleQuery.mockImplementation(async () => { await latch; return { reply: 'A $10 refundable deposit reserves a copy.', toolsUsed: ['search_faq_docs'] }; });
+    ollamaService.chat.mockResolvedValueOnce({ content: '{"route":"inventory"}' }).mockResolvedValueOnce({ content: 'Fake $99 deposit' });
+    const onStatus = vi.fn();
+    const pending = router.handleQuery('Is GTA 6 in stock, and how do I pre-order it online?', [], { onStatus });
+    await vi.waitFor(() => expect(faq.handleQuery).toHaveBeenCalledTimes(1));
+    expect(inventory.handleQuery).toHaveBeenCalledTimes(1); release();
+    const result = await pending;
+    expect(result.routesUsed).toEqual([inv, faqRoute]);
+    expect(result.reply).toBe('GTA 6 has 3 units in stock; A $10 refundable deposit reserves a copy.');
+    expect(onStatus.mock.calls.map(([event]) => event.label)).toEqual(['Router Agent - router', 'Inventory Agent + FAQ Agent - worker', 'Router Agent - router']);
+  });
+  it('combines supplier priority with FAQ and supports all three workers', async () => {
+    const { router, ollamaService } = withFaq();
+    ollamaService.chat.mockResolvedValue({ content: 'free text' });
+    expect((await router.handleQuery('supplier refund policy')).routesUsed).toEqual([sup, faqRoute]);
+    expect((await router.handleQuery('Check our stock and supplier stock plus the return policy')).routesUsed).toEqual([inv, sup, faqRoute]);
+  });
+});

@@ -1,5 +1,21 @@
 # Manual verification
 
+## Lab 3 FAQ and hybrid checks
+
+Start with `npm start`; existing supplier catalogs and inventory remain in use.
+
+| Prompt or action | Expected result |
+| --- | --- |
+| How do I preorder GTA 6 online? | FAQ agent; $10 refundable physical-copy deposit, full-payment launch shipping option, 48-hour cancellation cutoff and online order steps from Markdown |
+| which supplier has minecraft stock? | Supplier agent only; explicitly missing at both suppliers without listing unrelated games |
+| Is GTA 6 in stock, and how do I pre-order it online? | Inventory and FAQ run concurrently; combined badge; current database stock and documented preorder terms |
+| What is your policy on trading in used consoles? | FAQ search yields no matching sections; exact support referral, with no invented trade-in policy |
+| What is your return policy for games? | FAQ only; sealed games within 14 days with receipt; defective-disc replacement within 30 days |
+| Check our stock and supplier stock plus the return policy | All three workers, one combined badge, then router synthesis and Ready |
+| Change FAQ_MODEL in root .env, save, then restore it | Manager restarts; health and existing UI polling expose the new model without rebuilding the frontend |
+
+FAQ labels follow `Router Agent - {ROUTER_MODEL}` → `FAQ Agent - {FAQ_MODEL}` → `Ready`; inventory plus FAQ uses `Inventory Agent + FAQ Agent - llama3.2:3b` with default shared models. These are fictional lab policies. Automated backend checks are `npm run test:coverage`; frontend unit tests remain excluded.
+
 ## Lab 2 routing and suppliers
 
 Start the five services with `npm start`. Supplier values below refer to the tracked mock catalogs; internal values depend on your existing database. Keep the current light UI and use its existing dynamic status badge.

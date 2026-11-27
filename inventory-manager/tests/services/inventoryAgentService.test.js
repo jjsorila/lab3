@@ -1,5 +1,6 @@
 import { it, expect, vi } from 'vitest';
 import { createInventoryAgentService } from '../../src/services/inventoryAgent/inventoryAgentService.js';
+import { createAgentRunnerService } from '../../src/services/agentRunner.js';
 it('provides a strategy with live config, sanitized history and dynamic status', async () => {
   const agentRunner = { run: vi.fn().mockResolvedValue({ reply: 'ok' }) };
   const env = { INVENTORY_MODEL: 'model-one' }; const tools = {};
@@ -11,6 +12,18 @@ it('provides a strategy with live config, sanitized history and dynamic status',
   expect(agentRunner.run).toHaveBeenCalledWith(expect.objectContaining({ query: 'stock', history: [], model: 'model-two', tools, systemPrompt: expect.stringContaining('GROUNDING_RULES') }));
   await agent.handleQuery('stock');
   await expect(agent.handleQuery('')).rejects.toMatchObject({ status: 400 });
+});
+it('requires the requested title and suppresses unrelated model-selected catalogs', async () => {
+  const ollamaService = { chat: vi.fn().mockResolvedValueOnce({ tool_calls: [{ function: { name: 'list_products', arguments: {} } }] }).mockResolvedValue({ content: 'invented inventory' }) };
+  const tools = { definitions: [], handlers: {
+    list_products: vi.fn().mockResolvedValue({ products: [{ name: 'Other game', stock: 10, price: 20, status: 'in_stock' }] }),
+    get_product_stock: vi.fn().mockResolvedValue({ found: false, message: 'Minecraft is not in the internal catalog.' })
+  } };
+  const agent = createInventoryAgentService({ model: 'worker', tools, agentRunner: createAgentRunnerService({ ollamaService }) });
+  const result = await agent.handleQuery('Is Minecraft in stock?');
+  expect(tools.handlers.get_product_stock).toHaveBeenCalledWith({ productName: 'Minecraft' }, { signal: undefined });
+  expect(result.reply).toBe('Minecraft is not in the internal catalog.');
+  expect(result.reply).not.toContain('Other game');
 });
 it('supports model injection and fails clearly for missing config', async () => {
   const agentRunner = { run: vi.fn().mockResolvedValue({ reply: 'ok', toolsUsed: [] }) };

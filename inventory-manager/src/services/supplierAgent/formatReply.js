@@ -1,5 +1,18 @@
 const money = (value) => `$${value.toFixed(2)}`;
 const metrics = { stock: 'stock', price: 'wholesale price', lead_time: 'delivery lead time' };
+export function formatNamedSupplierReply(executed) {
+  const clauses = executed.flatMap(({ result }) => {
+    const facts = result.suppliers.map((item) => !item.reachable
+      ? `${item.supplier} is unavailable (${item.error})`
+      : !item.found ? `${item.supplier}: ${item.message.replace(/[.!?]+$/, '')}${item.ambiguous ? ` (options: ${item.matches.join(', ')})` : ''}`
+        : `${item.supplier} has ${item.stock} units of ${result.productName}${item.stock === 0 ? ' (Out of Stock)' : ''} at wholesale ${money(item.wholesalePrice)} with a ${item.leadTimeDays}-day lead time`);
+    if (result.comparisonComplete) facts.push(`the stock leader is ${result.stockLeader} with a ${result.stockGap}-unit gap, the lowest wholesale price is from ${result.priceLeader}, and the fastest delivery with stock available is ${result.fastestDelivery || 'not available'}`);
+    else if (result.message) facts.push(result.message.replace(/[.!?]+$/, ''));
+    if (result.metric) facts.push(`the requested ${metrics[result.metric]} leader is ${result.metricLeader || 'not computed (no eligible supplier or incomplete data)'}`);
+    return facts;
+  });
+  return clauses.length ? `${clauses.join('; ')}.` : '';
+}
 function productLine(item) {
   return `- ${item.name}: ${item.stock} units${item.stock === 0 ? ' (Out of Stock)' : ''}; wholesale ${money(item.wholesalePrice)}; lead time ${item.leadTimeDays} days.`;
 }

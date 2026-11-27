@@ -1,6 +1,10 @@
-# Inventory & Supplier Portal — Lab 2
+# Inventory, Supplier & FAQ Portal — Lab 3
 
-A local, read-only game inventory and supplier portal. An Ollama router delegates to the existing inventory agent, a supplier agent, or both in parallel. PostgreSQL/Sequelize provides internal inventory; two local `json-server` APIs provide mock wholesale catalogs. The existing light React UI renders all agent/model badges from backend status events.
+A local, read-only game inventory, supplier and store FAQ portal. An Ollama router delegates to inventory, supplier and FAQ specialists, including parallel stock-and-policy requests. PostgreSQL/Sequelize provides internal inventory; two local `json-server` APIs provide mock wholesale catalogs; tracked Markdown files provide fictional store policies. The existing React UI renders agent/model badges from backend status events.
+
+Lab 3 adds `FAQ_MODEL=llama3.2:3b` and `FAQ_DOCS_DIR=./docs/faq` in root `.env`. FAQ paths resolve against the manager package, independent of the working directory. Documents are indexed once at startup by `##` section with normalized keyword overlap; no embeddings or vector database are used. Restart the manager after editing FAQ documents. Missing policy topics short-circuit before the second model pass with a support referral. Successful FAQ answers use retrieved text directly, preserving qualifications even if model synthesis invents a policy.
+
+Run `node --env-file=.env scripts/verify-lab3.js` with all five services running for service/health and retrieval checks; add `--chat` for the four plan scenarios through real Ollama and SSE. `node scripts/verify-lab3-watch.js` temporarily changes and restores root `FAQ_MODEL`, verifies manager watch restarts on isolated port 4402, and stops its own manager. See [LAB3_VERIFICATION.md](LAB3_VERIFICATION.md) and [TEST_PROMPTS.md](TEST_PROMPTS.md).
 
 ## First boot
 
@@ -40,7 +44,7 @@ The root `.env.example` documents ports, connection pooling, model names, suppli
 
 `SUPPLIER_APEX_NAME` and `SUPPLIER_VANGUARD_NAME` control supplier display names in both router and supplier prompts and tool results. Supplier API URLs and ports are also configured in the same root file. `SUPPLIER_TIMEOUT_MS` defaults to 10000. Keep each supplier URL consistent with its port. Existing local database credentials are preserved.
 
-`SUPPLIER_TEMPERATURE` defaults to **0.3** and accepts 0.25–0.35 for light variation in supplier wording. It applies to supplier calls only; routing and the reused inventory agent keep their 0.1 default. Set it in root `.env` to override the default.
+`SUPPLIER_TEMPERATURE` defaults to **0.05** and accepts 0–0.1 for deterministic wording. Router, inventory and FAQ calls also default to 0.05. All specialist models default to `llama3.2:3b` and remain independently configurable.
 
 `OLLAMA_DISABLE_THINKING=true` sends `think:false`; set it to false to omit that flag for a model that does not support it. Requests default to a 120-second Ollama timeout and 10-second inventory HTTP timeout. Cancel a pending chat with Stop. Tools are read-only, allow-listed, and limited to two rounds, with a maximum of ten calls per round. Replies without any verified tool execution are replaced with a safe fallback.
 
@@ -104,7 +108,7 @@ Supplier requests run through `Promise.allSettled`. An offline, malformed, or ov
 - `createInventoryAgentService` exposes `{ id, name, model, handleQuery }`. Prompts live separately with ROLE, TOOL_RULES, GROUNDING_RULES, and OUTPUT_FORMAT sections. Combined explicit low-stock/out-of-stock requests supply required tool calls to prevent small models omitting a status. Final inventory facts are formatted from verified tool results, so synthesis cannot invent counts or prices.
 - Factories accept injected dependencies. Backend unit tests do not require PostgreSQL or Ollama. Frontend tests are intentionally excluded under `CONSTITUTION.md`.
 
-Lab 2 adds `createSupplierClientService`, `createSupplierTools`, and `createSupplierAgentService`. `createRouterAgentService` maps delegation tool names to worker strategies in `agentRegistry`; routing tool schemas and health metadata come from the same registry. Registering a future worker and its delegation name extends the loop without editing it. The database backend, shared runner, guardrails, inventory agent, and frontend remain unchanged from the imported Lab 1 foundation.
+Lab 3 registers `createFaqAgentService`, `createFaqDocumentService` and `createFaqTools` alongside the existing workers. `createRouterAgentService` maps delegation tool names to worker strategies in `agentRegistry`; routing schemas and health metadata come from that registry. The database backend, shared runner, guardrails, frontend, health endpoint and SSE controller remain unchanged. Named inventory requests now require a title lookup and omit unrelated model-selected catalog results. Named supplier replies use one factual sentence; catalog and comparison answers can retain compact lines.
 
 See [Lab 2 PLAN.md](<Lab 2 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB2_VERIFICATION.md](LAB2_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.
 

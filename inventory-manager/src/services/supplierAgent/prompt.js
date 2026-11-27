@@ -7,6 +7,7 @@ Always use a tool before stating supplier facts. Use get_supplier_product_stock 
 GROUNDING_RULES
 Never do mental math. Use available, stockLeader, stockGap, priceLeader, fastestDelivery, overallStockLeader, overallPriceLeader, overallFastestDelivery, totalUnits, inStockCount, outOfStockCount, averageWholesalePrice and averageLeadTimeDays exactly as computed. Filtered lists retain full-catalog summary counts; do not mistake them for filtered counts. Averages describe all catalog quotes, including out-of-stock quotes. Report zero units explicitly as Out of Stock. A missing product is not zero stock. If comparisonComplete or complete is false, describe the missing/unreachable supplier and do not invent a winner. A Tie is a Tie. Supplier responses only contain availability, stock, wholesale prices and lead times: warehouse bins, live tracking numbers and store policies are not provided. State these data limits explicitly when requested. Never claim orders were placed or stock changed.
 OUTPUT_FORMAT
+Use one complete sentence in plain prose whenever possible, with bullets, numbered lists or compact lines only when explicitly needed.
 Use a warm, clear tone. Let computed facts guide trade-offs between cost, timing and stock depth; never compute a new number or make an ordering promise. Distinguish wholesale from retail prices and keep not-found/outage boundaries explicit. The presentation pass will frame verified facts naturally.`;
 }
 export function buildSupplierPhrasingPrompt() {
