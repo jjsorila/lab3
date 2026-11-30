@@ -2,9 +2,9 @@
 
 A local, read-only game inventory, supplier and store FAQ portal. An Ollama router delegates to inventory, supplier and FAQ specialists, including parallel stock-and-policy requests. PostgreSQL/Sequelize provides internal inventory; two local `json-server` APIs provide mock wholesale catalogs; tracked Markdown files provide fictional store policies. The existing React UI renders agent/model badges from backend status events.
 
-Lab 3 adds `FAQ_MODEL=llama3.2:3b` and `FAQ_DOCS_DIR=./docs/faq` in root `.env`. FAQ paths resolve against the manager package, independent of the working directory. Documents are indexed once at startup by `##` section with normalized keyword overlap; no embeddings or vector database are used. Restart the manager after editing FAQ documents. Missing policy topics short-circuit before the second model pass with a support referral. Successful FAQ answers use retrieved text directly, preserving qualifications even if model synthesis invents a policy.
+Lab 3 adds `FAQ_MODEL` and `FAQ_DOCS_DIR` in root `.env`. Current Markdown documents are indexed by section at manager startup, with normalized keyword retrieval and no vector database. Restart the manager after editing documents. Each FAQ turn retrieves again; follow-ups use previous user questions for context, never previous assistant policy claims. One writing call at temperature 0.2 can explain the retrieved policy naturally, with code-appended source references. Conservative evidence, figure, time-unit and condition checks fall back to a cited source excerpt when needed. Missing answers return an honest no-information reply. These checks reduce unsupported answers but do not prove every paraphrase correct.
 
-Run `node --env-file=.env scripts/verify-lab3.js` with all five services running for service/health and retrieval checks; add `--chat` for the four plan scenarios through real Ollama and SSE. `node scripts/verify-lab3-watch.js` temporarily changes and restores root `FAQ_MODEL`, verifies manager watch restarts on isolated port 4402, and stops its own manager. See [LAB3_VERIFICATION.md](LAB3_VERIFICATION.md) and [TEST_PROMPTS.md](TEST_PROMPTS.md).
+Run `node --env-file=.env scripts/verify-lab3.js` with all five services running for service/health and retrieval checks; add `--chat` for the basic plan scenarios or `--natural` for returns, contextual follow-ups, partial coverage, hybrid replies, and unsupported policies through real Ollama and SSE. `node scripts/verify-lab3-watch.js` temporarily changes and restores root `FAQ_MODEL`, verifies manager watch restarts on isolated port 4402, and stops its own manager. See [LAB3_VERIFICATION.md](LAB3_VERIFICATION.md) and [TEST_PROMPTS.md](TEST_PROMPTS.md).
 
 ## First boot
 
@@ -44,7 +44,7 @@ The root `.env.example` documents ports, connection pooling, model names, suppli
 
 `SUPPLIER_APEX_NAME` and `SUPPLIER_VANGUARD_NAME` control supplier display names in both router and supplier prompts and tool results. Supplier API URLs and ports are also configured in the same root file. `SUPPLIER_TIMEOUT_MS` defaults to 10000. Keep each supplier URL consistent with its port. Existing local database credentials are preserved.
 
-`SUPPLIER_TEMPERATURE` defaults to **0.05** and accepts 0–0.1 for deterministic wording. Router, inventory and FAQ calls also default to 0.05. All specialist models default to `llama3.2:3b` and remain independently configurable.
+`SUPPLIER_TEMPERATURE` defaults to **0.05** and accepts 0–0.1 for deterministic wording. Router and inventory calls keep their existing defaults; FAQ writing uses 0.2. All specialist models default to `llama3.2:3b` and remain independently configurable.
 
 `OLLAMA_DISABLE_THINKING=true` sends `think:false`; set it to false to omit that flag for a model that does not support it. Requests default to a 120-second Ollama timeout and 10-second inventory HTTP timeout. Cancel a pending chat with Stop. Tools are read-only, allow-listed, and limited to two rounds, with a maximum of ten calls per round. Replies without any verified tool execution are replaced with a safe fallback.
 
@@ -72,7 +72,7 @@ Manager at `http://localhost:4002`:
 
 SSE events: `status` (backend-provided label), `tool` (executed tool name), `token` (`{ text }` reply chunk), `done` (`{ reply, toolsUsed }`), `error` (`{ message }`). The manager sends keepalive comments while waiting for Ollama and resets status to Ready on completion or error. Ollama tool rounds use complete messages; reply chunks are delivered after synthesis, rather than claiming token-level model streaming.
 
-Lab 2's `done` event additionally contains `routesUsed`, listing the delegation tool names. Greetings and declined off-topic requests have no routes. Hybrid requests emit one combined worker status; workers receive no individual status callback, so they cannot overwrite the combined badge. The router emits its status again for synthesis. Its displayed answer preserves verified worker replies rather than allowing generated synthesis to invent numbers or omit outage warnings. If synthesis fails, verified worker results are still returned with `synthesisUnavailable: true`.
+The `done` event includes `routesUsed`. Hybrid requests emit one combined worker status and then Router status for direct composition. The answer preserves labeled worker replies, formatting, source references, and warnings without another model call.
 
 The router accepts delegation tool calls or a JSON `{ "route": "inventory|supplier|both|none" }` decision. Fences and surrounding commentary are tolerated. If a model supplies malformed JSON, free text, or no useful domain route, deterministic intent rules recover clear stock, supplier, wholesale-price, delivery, and catalog requests. A missing half of a clear store-versus-supplier request is restored. Unknown delegation tool names still fail closed; malformed arguments for a known tool use the validated original query. Store policy questions receive an explicit explanation when no policy source is registered, rather than being labeled off-topic or answered from invented policies.
 
@@ -110,7 +110,7 @@ Supplier requests run through `Promise.allSettled`. An offline, malformed, or ov
 
 Lab 3 registers `createFaqAgentService`, `createFaqDocumentService` and `createFaqTools` alongside the existing workers. `createRouterAgentService` maps delegation tool names to worker strategies in `agentRegistry`; routing schemas and health metadata come from that registry. The database backend, shared runner, guardrails, frontend, health endpoint and SSE controller remain unchanged. Named inventory requests now require a title lookup and omit unrelated model-selected catalog results. Named supplier replies use one factual sentence; catalog and comparison answers can retain compact lines.
 
-See [Lab 2 PLAN.md](<Lab 2 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB2_VERIFICATION.md](LAB2_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.
+See [Lab 3 PLAN.md](<Lab 3 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB3_VERIFICATION.md](LAB3_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.
 
 After the plan update, `node --env-file=.env scripts/verify-lab2.js --updated` runs the targeted Elden Ring routing, supplier filter, and price-metric live checks. The script's non-chat checks also validate availability, averages, and price/delivery leaders against the local supplier APIs.
 

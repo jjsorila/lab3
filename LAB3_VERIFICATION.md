@@ -40,3 +40,19 @@ The complete live chat run preceded the final concise inventory/supplier renderi
 ## External verification remaining
 
 GitHub push/pull and first boot on a second laptop were not performed. The configured origin currently points to the Lab 2 repository. No commit or push was made. Tracked Markdown and package-root resolution support transfer; follow README setup instructions on the destination machine.
+
+## Natural grounded FAQ revision ? November 30, 2026
+
+Lab 3 PLAN.md and the FAQ implementation now allow natural wording and flexible formatting from retrieved Markdown evidence. Source references are attached by code. The unchanged runner executes mandatory retrieval without a model selection call; successful retrieval gets one writing call at temperature 0.2, while no matches need no writing call. Old assistant replies never enter the writing evidence. Follow-ups resolve from previous user questions and search again.
+
+Policy checks validate real quoted lines, figures, time units, key eligibility/condition terms, negation, contacts and obvious order-action claims. Invalid writing or model failure uses a readable cited excerpt; valid selected evidence narrows that excerpt. Compound policy parts are searched separately to retain an incomplete-coverage warning even when the writer fails. Router hybrid replies directly preserve labeled specialist answers and references without an unused synthesis call.
+
+Validation:
+
+- 118 backend tests across 17 files passed. Statements 99.52%, branches 97.51%, functions 100%, lines 100%.
+- Tests cover accepted natural paraphrases, quote/citation normalization, receipt and eligibility omissions, changed amounts and time units, invented contacts/actions, partial fallback warnings, contextual retrieval, missing information, model errors, cancellation, Markdown reindexing on restart, and direct hybrid composition.
+- Local five-service startup, four-agent health, FAQ matching/normalization and basic UI availability passed. Mean FAQ retrieval was approximately 0.004 ms in the live script measurement; timing depends on the machine.
+- Live Ollama/SSE checks passed for opened-game returns; a contextual follow-up despite an earlier false 999-day answer; returns plus an undocumented used-console trade-in question; combined GTA 6 stock/preorder advice with combined badges and source references; and an undocumented-policy no-information answer.
+- Early live runs exposed a missing partial-coverage warning and brittle model-written quote metadata. Those paths were corrected and the live scenarios repeated successfully. The local 3B model still sometimes omitted qualifiers or supplied incomplete evidence, so these drafts correctly used source excerpts. Natural prose is accepted when checks pass; these checks are conservative and do not prove all paraphrases semantically equivalent or guarantee zero hallucinations.
+- The existing Markdown policies, inventory/supplier agents, shared runner/guardrails, frontend, credentials and environment-file tracking were preserved. No deep frontend tests, commit or push. User-deleted Lab 2 documents were left deleted.
+- Verification app processes were stopped; ports 4001, 4002, 4003, 4004, and 5173 were confirmed closed. PostgreSQL and Ollama were left running as found.

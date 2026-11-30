@@ -1,6 +1,7 @@
 import { createGuardrailsService } from '../guardrails.js';
+import { faqSearchQuery } from '../faqAgent/grounding.js';
 import { createRouterTools } from '../../tools/routerTools.js';
-import { buildRouterSystemPrompt, buildHybridSynthesisPrompt } from './prompt.js';
+import { buildRouterSystemPrompt } from './prompt.js';
 import { extractRouteDecision, inferDomainRoute, createRouteCalls, registryRole, hasFaqIntent } from './routing.js';
 const fallback = 'I could not safely route that request. Please ask about internal stock or supplier stock, prices, or delivery.';
 const greeting = /^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[\s!.,?]*$/i;
@@ -17,8 +18,10 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       const routerStatus = () => onStatus({ state: 'active', agent: agent.name, model: currentModel, label: `${agent.name} - ${currentModel}` });
       await routerStatus();
       if (greeting.test(input)) return resultFor('Hello! I can help with internal game inventory, supplier stock, wholesale prices, and delivery times.');
-      const inferredRoute = inferDomainRoute(input, supplierNames);
-      const needsFaq = hasFaqIntent(input) && Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq');
+      const previousQuestion = cleanHistory.findLast((message) => message.role === 'user')?.content || '';
+      const routingInput = !inferDomainRoute(input, supplierNames) && !hasFaqIntent(input) && hasFaqIntent(previousQuestion) ? faqSearchQuery(input, cleanHistory) : input;
+      const inferredRoute = inferDomainRoute(routingInput, supplierNames);
+      const needsFaq = hasFaqIntent(routingInput) && Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq');
       if (inferredRoute === 'policy' && !Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq')) {
         return resultFor('Store policies are within the portal’s scope, but no policy source is configured in this lab. I can verify inventory, wholesale prices, and supplier lead times.');
       }
@@ -90,19 +93,9 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       const routesUsed = selected.map(({ name }) => name);
       if (results.length === 1) return { ...results[0], toolsUsed, routesUsed };
       await routerStatus();
-      let synthesisUnavailable = false;
-      try {
-        await ollamaService.chat({ modelOverride: currentModel, signal, messages: [
-          { role: 'system', content: buildHybridSynthesisPrompt(supplierNames) },
-          { role: 'user', content: JSON.stringify({ query: input, workers: results.map((result, index) => ({ agent: workers[index].name, reply: result.reply })) }) }
-        ] });
-      } catch {
-        signal?.throwIfAborted();
-        synthesisUnavailable = true;
-      }
-      // Preserve verified worker facts even if small-model synthesis adds numbers or drops a warning.
-      const reply = results.map((result) => result.reply.trim().replace(/[.!?]+$/, '')).join('; ') + '.';
-      return { reply, toolsUsed, routesUsed, ...(synthesisUnavailable ? { synthesisUnavailable: true } : {}) };
+      signal?.throwIfAborted();
+      const reply = results.map((result, index) => workers[index].name + ':\n\n' + result.reply).join('\n\n');
+      return { reply, toolsUsed, routesUsed };
     }
   };
   return agent;

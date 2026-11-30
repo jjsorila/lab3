@@ -1,254 +1,182 @@
-# Inventory, Supplier & FAQ Portal (Retrieval / RAG Pattern) — Lab 3 Implementation Plan
+# Lab 3: Natural, Grounded FAQ Agent
 
-> **Governance:** Strictly adheres to `CONSTITUTION.md` (Single root `.env`, Git portability across machines, Sequelize ORM, fast indexed DB lookups, `json-server` mock suppliers, Registry/Strategy patterns, deterministic grounded answers with single-sentence prose used whenever needed, strict supplier routing & no unrequested catalog dumps, non-vectorized in-memory FAQ retrieval, dynamic SSE status, and backend-only Vitest coverage).
+## Goal
 
-## 1. Architecture Overview (Extending Lab 2 -> Lab 3)
+Extend the existing Inventory/Supplier Router architecture with an FAQ specialist that answers naturally from the current local Markdown documents. Give the model freedom over wording, explanation, and format while keeping documented policy facts and qualifications intact.
 
-Lab 3 extends the Lab 2 Multi-Agent Router architecture by registering a third specialist—the **FAQ Agent (SLM)**—into `routerAgentService.js`'s `agentRegistry`. It answers store policy, pre-order, shipping, and return questions using **local Markdown documents (`docs/faq/*.md`) indexed in memory** while preserving the exact **Inventory Agent** (backed by PostgreSQL + Sequelize ORM with indexes and idempotent startup seeding), **Supplier Agent** (`json-server` mock suppliers), and `agentRunner.js` from Labs 1 and 2 with **zero rewrites**.
+Retrieval and citations reduce unsupported answers; neither low temperature nor citations guarantee that every paraphrase is correct. Use conservative checks and a readable source-excerpt fallback. Do not promise zero hallucinations.
 
-```text
-+-----------------------------------------------------------------------+
-|  User                                                                 |
-|  "Is GTA 6 in stock, and how do I pre-order it online?"               |
-+-----------------------------------------------------------------------+
-                                   |
-                                   v
-+-----------------------------------------------------------------------+
-|  Inventory Web Portal (inventory-fe :5173)                            |
-|  - Zero UI badge rewrites (automatically displays FAQ Agent - Model   |
-|    or combined parallel labels like "Inventory Agent + FAQ Agent")    |
-+-----------------------------------------------------------------------+
-                                   | GET /api/health & POST /api/chat (SSE)
-                                   v
-+-----------------------------------------------------------------------+
-|  OLLAMA MIDDLE TIER (inventory-manager :4002)                         |
-|  (node --watch --watch-path=. --watch-path=../.env                    |
-|        --env-file=../.env src/server.js)                              |
-|                                                                       |
-|                   +-------------------------------+                   |
-|                   |  Router Agent (Orchestrator)  |                   |
-|                   |  [ process.env.ROUTER_MODEL ] |                   |
-|                   +---------------+---------------+                   |
-|                                   |                                   |
-|            +----------------------+----------------------+            |
-|            |                      |                      |            |
-|            v                      v                      v            |
-|  +-------------------+  +-------------------+  +-------------------+  |
-|  | Inventory Agent   |  | Supplier Agent    |  | FAQ Agent (SLM)   |  |
-|  | [INVENTORY_MODEL] |  | [SUPPLIER_MODEL]  |  |   [FAQ_MODEL]     |  |
-|  +---------+---------+  +---------+---------+  +---------+---------+  |
-|            |                      |                      |            |
-|            +----------------------+----------------------+            |
-|                                   |                                   |
-|                                   v                                   |
-|                   +-------------------------------+                   |
-|                   | agentRunner.js + guardrails.js|                   |
-|                   | (with shortCircuit hook)      |                   |
-|                   +---------------+---------------+                   |
-+------------|----------------------|----------------------|------------+
-             |                      |                      |
-             v                      v                      v
-  +--------------------+  +--------------------+  +--------------------+
-  | Inventory-BE (:4001|  | Supplier APIs      |  | faqDocumentService |
-  |   Sequelize ORM    |  | json-server        |  | (In-Memory Index)  |
-  +---------+----------+  | (:4003 / :4004)    |  +---------+----------+
-            |             +--------------------+            |
-            v                                               v
-  +--------------------+                          +--------------------+
-  |     PostgreSQL     |                          | Local Docs Folder  |
-  |   (inventory_db)   |                          |   docs/faq/*.md    |
-  +--------------------+                          +--------------------+
-```
+## 1. Architecture Overview (Multi-Agent Router + Local Retrieval)
 
-### Performance & Model Strategy (Independent Swapping via Root `.env`)
-
-| Agent Role | Root `.env` Variable | Recommended Default | Approx. Size | Why This Default (Swappable Anytime) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Router Agent (Orchestrator)** | `ROUTER_MODEL` | `qwen2.5:3b` *(or `qwen3:1.7b` with `think: false`)* | ~1.4–1.9 GB | Fast 3-way intent routing (`inventory`, `supplier`, `faq`) and hybrid synthesis. |
-| **Inventory Agent (SLM)** | `INVENTORY_MODEL` | `llama3.2:3b` | ~2.0 GB | Reused unchanged from Lab 1 (Sequelize ORM + PostgreSQL + indexes + idempotent startup seed). |
-| **Supplier Agent (SLM)** | `SUPPLIER_MODEL` | `llama3.2:3b` | ~2.0 GB | Reused unchanged from Lab 2 (`Apex Supply` & `Vanguard Wholesale` via `json-server`). |
-| **FAQ Agent (SLM)** | `FAQ_MODEL` | `llama3.2:3b` | ~2.0 GB | **Shares `llama3.2:3b` by default** so all three specialist workers reuse the exact same hot model in RAM ($0\text{ ms}$ model swap). Can be pointed to any tool-capable Ollama model in root `.env` at any time. |
-
----
-
-## 2. FAQ Niche & Local Markdown Knowledge Base (`inventory-manager/docs/faq/`)
-
-The FAQ knowledge base covers customer-facing store policies and procedures for the **Video Game Retail & Inventory Portal**. Documents are organized into 3 clean Markdown files split by `##` headings so `faqDocumentService.js` can retrieve exact sections in $< 1\text{ ms}$. Because these files are tracked in Git alongside the codebase, cloning onto another laptop includes the full FAQ corpus automatically.
-
-### File 1: `inventory-manager/docs/faq/ordering-and-preorders.md`
-
-```markdown
-# Ordering & Pre-Orders
-
-## How to Order Online
-1. Search for your game title in the Inventory Web Portal and verify it is in stock.
-2. Add the desired edition (Standard or Deluxe) to your cart and proceed to checkout.
-3. Sign in with your store account, choose Home Delivery or In-Store Pickup, and complete payment.
-4. You will receive an order confirmation email with your tracking or pickup code within 15 minutes.
-
-## Pre-Ordering Upcoming Releases (e.g., GTA 6)
-- Pre-orders are open for confirmed upcoming titles such as GTA 6.
-- A $10 refundable deposit reserves a physical copy for release-day pickup, or pay in full for launch-day shipping.
-- Pre-orders can be canceled or modified anytime up to 48 hours before the official release date.
-
-## Payment Methods & Digital Codes
-- We accept major credit/debit cards, GCash, Maya, and store gift cards.
-- Digital activation keys are delivered immediately to your account email once payment clears and cannot be refunded once revealed.
-```
-
-### File 2: `inventory-manager/docs/faq/shipping-returns-warranty.md`
-
-```markdown
-# Shipping, Returns & Warranty
-
-## Shipping Timelines & Pickup
-- Standard Shipping takes 2–4 business days (free on orders over $50).
-- Express Next-Day Delivery is available for orders placed before 2:00 PM.
-- Same-Day In-Store Pickup is ready within 2 hours of order confirmation; bring a valid government ID.
-
-## Return & Refund Policy
-- Unopened, factory-sealed physical games may be returned within 14 days of purchase with a receipt for a full refund.
-- Opened physical games are non-refundable unless the disc is defective, in which case we provide a free replacement of the same title within 30 days.
-
-## Age Verification
-- Mature-rated (M / 18+) titles require valid government-issued photo ID verification at delivery or store pickup.
-```
-
-### File 3: `inventory-manager/docs/faq/restocks-and-store-support.md`
-
-```markdown
-# Restocks & Store Support
-
-## Out-of-Stock Items & Restock Lead Times
-- When a title shows 0 units in stock, restock timelines depend on our wholesale partners (Apex Supply and Vanguard Wholesale), typically taking 2 to 5 business days.
-- High-demand launch titles are limited to 2 copies per customer household during the first week of release.
-
-## Store Hours & Customer Support
-- Physical store and pickup desk hours: Monday–Sunday, 10:00 AM to 9:00 PM.
-- For order issues, damaged deliveries, or bulk inquiries, contact support@gamevaultportal.local or call (02) 8555-0199.
-```
-
----
-
-## 3. Non-Vectorized In-Memory Retrieval & Seamless Registry Integration
-
-* **Pure In-Memory Retrieval (No Vectorization):**
-  * **Strictly Prohibited:** Do **not** add vector databases (Chroma, Qdrant, pgvector, etc.) or embedding models (`nomic-embed-text`).
-  * **Package-Root Path Resolution (CWD-Safe):** `faqDocumentService.js` resolves relative `FAQ_DOCS_DIR` values (like `./docs/faq`) against `inventory-manager`'s package root using `import.meta.dirname` / `fileURLToPath(import.meta.url)` (rather than `process.cwd()`), ensuring root npm scripts, Git clones on any path, and Vitest runners always find `inventory-manager/docs/faq`.
-  * **Tokenizer Normalization (Short-Circuit Safety):** Before indexing and querying, `faqDocumentService.js` lowercases text, strips hyphens and punctuation (so `"pre-order"` and `"preorder"` produce matching tokens), filters stop words, and applies lightweight plural/suffix normalization (`"refunds"` $\rightarrow$ `"refund"`, `"returns"` $\rightarrow$ `"return"`, `"orders"` $\rightarrow$ `"order"`, `"pre-ordering"` $\rightarrow$ `"preorder"`). This prevents minor phrasing differences from causing false-negative short-circuits.
-  * Exposes `searchFaqDocs(query, topK = 3)` returning the top-scoring `##` sections above a minimum relevance threshold in $< 1\text{ ms}$.
-* **FAQ Tool (`src/tools/faqTools.js`):**
-  * **`search_faq_docs(query)`** — Searches the in-memory FAQ index and returns `{ found, matches: [{ source, heading, content, score }] }`.
-* **Automatic SSE Status & `/api/health` Scaling:**
-  * Because Lab 2's `routerAgentService.js` and `GET /api/health` dynamically iterate over `agentRegistry`, registering `delegate_to_faq_agent: faqAgent` (with `id: 'faq_agent'`, `name: 'FAQ Agent'`, `model: process.env.FAQ_MODEL`) makes `"FAQ Agent - {FAQ_MODEL}"` appear in `/api/health` and the live `inventory-fe` status badge with **zero changes to `inventory-fe`, `managerController.js`, or `app.js` health logic**.
-  * On hybrid queries (e.g., *"Is GTA 6 in stock, and how do I pre-order it online?"*), `routerAgentService.js` automatically emits the combined parallel label (`"Inventory Agent + FAQ Agent - llama3.2:3b"`) while both workers run concurrently via `Promise.all`, then synthesizes a unified response.
-
----
-
-## 4. Rules & Guardrails (Zero Policy Hallucination, Strict Routing & Single-Sentence Format)
-
-### Prompt Rules
-* **FAQ Agent (`faqAgent/prompt.js` — Deterministic & Single-Sentence):**
-  * Must always call `search_faq_docs` before answering any policy, ordering, shipping, return, or support question.
-  * Keep responses deterministic and factual with low creative drift (`temperature: 0.05`); answer **strictly** from the retrieved Markdown section text without inventing return windows, discounts, fees, or support hours.
-  * Reply as a normal, single complete sentence in plain prose whenever needed, using bullets, numbered lists, or compact lines only when explicitly needed.
-* **Router Agent (`routerAgent/prompt.js` — Updated for 3-Way Routing):**
-  * **Strict Supplier-Intent Priority:** Any query containing words like `supplier`, `suppliers`, `wholesale`, `vendor`, `lead time`, or `restock` must route to `delegate_to_supplier_agent` (or combine with `delegate_to_inventory_agent` when internal store stock is also asked)—**never** `delegate_to_inventory_agent` alone.
-  * Add `delegate_to_faq_agent` routing rules for ordering, pre-orders, shipping, pickup, returns, warranty, age verification, restock policies, and store hours.
-  * Route hybrid policy + stock questions to both the relevant stock/supplier agent and `delegate_to_faq_agent`, and format synthesized replies as a normal, single complete sentence in plain prose whenever needed, using bullets, numbered lists, or compact lines only when explicitly needed.
-* **Stock & Supplier Agents (`inventoryAgent/prompt.js` & `supplierAgent/prompt.js` — No Unrequested Catalog Dump & Single-Sentence Format):**
-  * When a user asks about a specific title (e.g., *Minecraft*), explicitly state whether that exact title was found or not found—never silently dump a list of other games as a substitute answer.
-  * Keep responses deterministic and factual (`temperature: 0.05`) and reply as a normal, single complete sentence in plain prose whenever needed, using bullets, numbered lists, or compact lines only when explicitly needed.
-
-### Code-Level Guardrails (`faqDocumentService.js` + `faqAgentService.js` + `routerAgentService.js`)
-* **Deterministic Grounding Short-Circuit (Reusing `agentRunner.js` Unchanged):** `faqAgentService.js` passes the optional `shortCircuit(toolResults)` hook established in Lab 1 into `agentRunner.js`. If `search_faq_docs` returns `{ found: false }` (0 matching sections above threshold), `agentRunner.js` **short-circuits before Pass 2** and returns a single-sentence grounded fallback:
-  > *"I do not have information on that in our store FAQ documents, so please contact support@gamevaultportal.local for assistance."*
-* **Strict Supplier Fallback in Router:** Deterministic fallback routing in `routerAgentService.js` continues prioritizing `supplier` for supplier/wholesale/vendor/lead-time/restock queries (or `both` when internal/store stock is also requested) rather than routing supplier queries to `inventory` alone or falsely refusing valid domain queries.
-* **Path Traversal Protection:** `faqDocumentService.js` resolves `FAQ_DOCS_DIR` relative to `inventory-manager`'s package root, validates resolved file paths stay inside that base directory, and strictly filters for `.md` files only.
-* **Shared Guardrails Reused:** Input sanitization, `MAX_HISTORY_MESSAGES = 8` (`guardrails.js`), and `MAX_TOOL_ROUNDS = 2` (`agentRunner.js`) remain enforced automatically.
-
----
-
-## 5. Updated Directory Structure (Lab 2 -> Lab 3)
-
-Items are tagged `[REUSED]` (from Labs 1–2), `[UPDATED]`, or `[NEW]`:
+Lab 3 extends Lab 2 by registering the **FAQ Agent** alongside the **Inventory Agent** and **Supplier Agent**. The Router delegates to one or more specialists based on the question. Each specialist reads its own data source; the FAQ Agent retrieves current indexed Markdown sections before explaining a documented policy.
 
 ```text
-inventory-tool-use/
-├── .env                                  # [UPDATED] Single root .env (gitignored; adds FAQ_MODEL, FAQ_DOCS_DIR)
-├── .env.example                          # [UPDATED] Template with Lab 3 FAQ variables
-├── CONSTITUTION.md                       # [REUSED] Project-wide engineering rulebook
-├── package.json                          # [REUSED] 5-process concurrently start
-├── scripts/
-│   ├── coverage.js                       # [REUSED] Overall coverage table (no Uncovered Line #s)
-│   └── coverage-all.js                   # [REUSED] Backend-only coverage aggregator
-├── suppliers/                            # [REUSED] Apex Supply (:4003) & Vanguard Wholesale (:4004) via json-server
-├── inventory-be/                         # [REUSED] Sequelize ORM + PostgreSQL (:4001) with indexes & idempotent startup seed
-├── inventory-manager/                    # [UPDATED] 3-Agent Router + Local FAQ RAG (:4002)
-│   ├── docs/
-│   │   └── faq/                          # [NEW] Local Markdown FAQ knowledge base
-│   │       ├── ordering-and-preorders.md
-│   │       ├── shipping-returns-warranty.md
-│   │       └── restocks-and-store-support.md
-│   ├── src/
-│   │   ├── tools/
-│   │   │   ├── routerTools.js            # [UPDATED] Adds delegate_to_faq_agent
-│   │   │   ├── inventoryTools.js         # [REUSED]
-│   │   │   ├── supplierTools.js          # [REUSED]
-│   │   │   └── faqTools.js               # [NEW] search_faq_docs tool definition
-│   │   ├── services/
-│   │   │   ├── guardrails.js             # [REUSED]
-│   │   │   ├── ollamaService.js          # [REUSED] Supports per-call modelOverride & think: false
-│   │   │   ├── agentRunner.js            # [REUSED] Unchanged! Short-circuit hook built in Lab 1
-│   │   │   ├── inventoryClientService.js # [REUSED]
-│   │   │   ├── supplierClientService.js  # [REUSED]
-│   │   │   ├── faqDocumentService.js     # [NEW] Package-root Markdown loader + normalized tokenizer/scorer
-│   │   │   ├── routerAgent/
-│   │   │   │   ├── routerAgentService.js # [UPDATED] Registers delegate_to_faq_agent in agentRegistry
-│   │   │   │   └── prompt.js             # [UPDATED] Adds FAQ routing & hybrid synthesis rules
-│   │   │   ├── inventoryAgent/           # [REUSED]
-│   │   │   ├── supplierAgent/            # [REUSED]
-│   │   │   └── faqAgent/                 # [NEW]
-│   │   │       ├── faqAgentService.js    # [NEW] FAQ strategy passing shortCircuit hook to agentRunner
-│   │   │       └── prompt.js             # [NEW] Deterministic 1-sentence grounded FAQ prompt builder
-│   │   ├── controllers/
-│   │   │   └── managerController.js      # [REUSED] SSE status stream works automatically
-│   │   ├── routes/
-│   │   │   └── managerRoutes.js          # [REUSED]
-│   │   └── app.js                        # [UPDATED] Wires faqDocumentService + faqAgent into agentRegistry
-│   └── tests/
-│       └── services/
-│           ├── guardrails.test.js             # [REUSED]
-│           ├── ollamaService.test.js          # [REUSED]
-│           ├── agentRunner.test.js            # [REUSED]
-│           ├── inventoryClientService.test.js # [REUSED]
-│           ├── inventoryAgentService.test.js  # [REUSED]
-│           ├── supplierClientService.test.js  # [REUSED]
-│           ├── supplierAgentService.test.js   # [REUSED]
-│           ├── faqDocumentService.test.js     # [NEW] Covers parsing, hyphen/plural normalization, cwd-safe paths & safety
-│           ├── faqAgentService.test.js        # [NEW] Covers grounded retrieval & shortCircuit hook on 0 matches
-│           └── routerAgentService.test.js     # [UPDATED] Covers 3-way routing & combined parallel SSE badge on hybrid queries
-└── inventory-fe/                         # [REUSED] Dynamic badge shows FAQ Agent automatically; optionally adds FAQ quick chips (No UI tests)
++-----------------------------------------------------------------------------------+
+| User: "Is GTA 6 in stock, and how do I pre-order it online?"                       |
++-----------------------------------------------------------------------------------+
+                                         |
+                                         v
++-----------------------------------------------------------------------------------+
+| Inventory Web Portal (inventory-fe :5173)                                         |
+| React UI: chat, backend-provided agent/model badges, source references             |
++-----------------------------------------------------------------------------------+
+                                         | GET /api/health
+                                         | POST /api/chat (SSE)
+                                         v
++-----------------------------------------------------------------------------------+
+| OLLAMA MIDDLE TIER (inventory-manager :4002)                                      |
+|                                                                                   |
+|                         +----------------------------------+                      |
+|                         | Router Agent + agentRegistry     |                      |
+|                         | [ ROUTER_MODEL ]                 |                      |
+|                         +----------------+-----------------+                      |
+|                                          |                                        |
+|                 +------------------------+-----------------------+                |
+|                 |                        |                       |                |
+|                 v                        v                       v                |
+|   +-------------------------+ +-------------------------+ +---------------------+ |
+|   | Inventory Agent         | | Supplier Agent          | | FAQ Agent           | |
+|   | [ INVENTORY_MODEL ]     | | [ SUPPLIER_MODEL ]      | | [ FAQ_MODEL ]       | |
+|   +------------+------------+ +------------+------------+ +----------+----------+ |
+|                |                           |                         |            |
+|   +------------v-----------------------------------------------------v----------+ |
+|   | Shared guardrails.js + unchanged agentRunner.js                            | |
+|   | Registered worker tools, bounded execution, shortCircuit hook              | |
+|   +----------------------------------------------------------------------------+ |
+|                |                           |                         |            |
+|                v                           v                         v            |
+|   Inventory tools + client    Supplier tools + client    search_faq_docs          |
+|   Internal stock/prices       Scoped wholesale data      faqDocumentService       |
++-----------------------------------------------------------------------------------+
+                 |                           |                         |
+                 v                           v                         v
++----------------------------+ +----------------------------+ +----------------------+
+| Inventory-BE (:4001)       | | Read-only json-server APIs | | In-memory FAQ index  |
+| Sequelize + repositories   | | Apex Supply (:4003)        | | Markdown ## sections |
++--------------+-------------+ | Vanguard Wholesale (:4004) | | No vectors/embeddings|
+               |               +--------------+-------------+ +-----------+----------+
+               v                              |                           ^
++----------------------------+                v                           |
+| PostgreSQL                 | +----------------------------+ +-----------+----------+
+| Configured DB_NAME         | | suppliers/*.json           | | docs/faq/*.md        |
+| Default: inventory_db      | | Mock wholesale catalogs    | | Manager package root |
++----------------------------+ +----------------------------+ +----------------------+
 ```
 
----
+Ports shown are defaults from the single root `.env`. All agents use the shared Ollama service (default `http://localhost:11434`) for model inference. Registered tools supply inventory, supplier, and policy evidence; Ollama is not the source of those facts.
 
-## 6. Step-by-Step Implementation & Testing Plan
+### Model strategy and response ownership
 
-### Phase 1: Local FAQ Knowledge Base & In-Memory Retriever
-1. Create `inventory-manager/docs/faq/` and add `ordering-and-preorders.md`, `shipping-returns-warranty.md`, and `restocks-and-store-support.md`.
-2. Build `faqDocumentService.js` using Factory DI (`createFaqDocumentService({ docsDir, fsModule })`) with package-root path resolution (`import.meta.dirname`) and hyphen/plural keyword normalization so `"preorder"` matches `"pre-order"` and `"refunds"` matches `"refund"`.
+| Agent | Root `.env` setting | Default model | Response ownership |
+| --- | --- | --- | --- |
+| Router | `ROUTER_MODEL` | `qwen2.5:3b` | Delegate requests; directly compose labeled hybrid replies |
+| Inventory | `INVENTORY_MODEL` | `llama3.2:3b` | Verified internal stock and retail prices |
+| Supplier | `SUPPLIER_MODEL` | `llama3.2:3b` | Verified wholesale stock, quotes, and listed lead times |
+| FAQ | `FAQ_MODEL` | `llama3.2:3b` | Natural explanations from retrieved policy evidence, with checks and citations |
 
-### Phase 2: `faqAgent/` & 3-Way Router Registration
-1. Create `faqTools.js`, `faqAgent/prompt.js`, and `faqAgentService.js` implementing `{ id: 'faq_agent', name: 'FAQ Agent', model, handleQuery }` with deterministic temperature and passing the `shortCircuit(toolResults)` hook to `agentRunner.js`.
-2. Add `delegate_to_faq_agent` to `routerTools.js`, update `routerAgent/prompt.js`, and register `delegate_to_faq_agent: faqAgent` inside `agentRegistry` in `app.js`.
+Models can be changed independently in root `.env`. The default shared worker model avoids requiring three different specialist models. Model-loading and response times depend on the machine.
 
-### Phase 3: Backend Service Coverage, Git Transfer & Manual UI Verification
-1. **Testing Scope (Backend Services Only):** Run `npm run test:coverage` across `inventory-be` and `inventory-manager` services only—**`inventory-fe` is excluded** from automated unit testing and coverage. Confirm $\ge 90\%$ overall coverage without the `Uncovered Line #s` column.
-2. **Git Transfer Check:** Push Lab 3 from personal laptop to GitHub; on work laptop, pull latest changes, sync `./.env` from `.env.example`, and run `npm start` to verify automatic idempotent DB seeding, `json-server` mock suppliers, and FAQ Markdown indexing all work out of the box.
-3. **Manual UI Verification (`http://localhost:5173`):**
-   * *"How do I preorder GTA 6 online?"* -> tests hyphen normalization (`"preorder"` $\leftrightarrow$ `"pre-order"`), transitions `Ready` -> `Router Agent - {ROUTER_MODEL}` -> `FAQ Agent - {FAQ_MODEL}` -> `Ready`, and returns a grounded single-sentence response whenever needed (using bullets or compact lines only when explicitly needed).
-   * *"which supplier has minecraft stock?"* -> routes to `Supplier Agent` (never `Inventory Agent` alone with an unrequested in-stock dump) and explicitly states in one sentence whether Minecraft is available or not found in supplier stock.
-   * *"Is GTA 6 in stock, and how do I pre-order it online?"* -> triggers **Inventory Agent** (PostgreSQL/Sequelize) + **FAQ Agent** (Markdown docs) in parallel with combined SSE badge `"Inventory Agent + FAQ Agent - llama3.2:3b"` and returns a single-sentence unified response whenever needed.
-   * *"What is your policy on trading in used consoles?"* -> `search_faq_docs` returns 0 matches; `shortCircuit` returns the single-sentence grounded fallback before Pass 2 without hallucinating a trade-in policy.
-   * Change `FAQ_MODEL` in root `./.env` and save -> confirm `--watch-path=../.env` reloads `inventory-manager` and updates `/api/health` + the `inventory-fe` badge immediately.
+### How a request is answered
+
+1. The UI sends the question and recent history to the manager. The Router selects Inventory, Supplier, FAQ, or a combination from `agentRegistry`.
+2. Selected workers run in parallel when needed. Inventory reads PostgreSQL through its API; Supplier reads the appropriate local supplier APIs; FAQ searches the current Markdown index.
+3. FAQ follow-ups use previous user questions to resolve references, then retrieve again. No matches return an honest no-information reply without a writing-model call.
+4. With FAQ evidence, one writing call explains the supported policy naturally. Code checks quotes, figures, units, and key conditions, attaches source references, and uses a cited excerpt when writing fails checks.
+5. A single worker's answer returns directly. For a hybrid request, the Router preserves labeled worker replies without another model merge. SSE updates the active-agent badge and delivers the answer.
+
+The FAQ index loads from `inventory-manager/docs/faq/` at manager startup. Restart the manager after editing documents. The hybrid badge sequence is Router -> combined specialists -> Router (composition) -> Ready.
+
+### Agent responsibilities and routing
+
+- Router Agent owns routing, greetings, and specialist delegation. FAQ Agent handles documented store policies and procedures, not routing.
+- Inventory Agent handles current internal stock and retail prices. Supplier Agent handles wholesale stock, quotes, and listed lead times. FAQ documents do not establish current stock or supplier availability.
+- Register FAQ through `delegate_to_faq_agent` with `{ id, name, model, handleQuery }`, using `FAQ_MODEL` from the root `.env`.
+- Questions involving stock and policy run the appropriate specialists in parallel. Keep the combined SSE badge and registry-driven health endpoint.
+- The Router joins labeled worker replies directly, preserving paragraphs, sources, conditions, and outage warnings. No model merge or forced single-sentence hybrid answer.
+- Preserve inventory-be, Inventory Agent, Supplier Agent, guardrails.js, agentRunner.js, and frontend behavior. Apply FAQ context handling only where needed for delegation.
+
+## 2. Current Markdown documents are the source of truth
+
+Use the existing files in `inventory-manager/docs/faq/`:
+
+- `ordering-and-preorders.md`: ordering procedures, preorders, payments, digital codes.
+- `shipping-returns-warranty.md`: shipping, pickup, returns, defective-disc replacement, age verification.
+- `restocks-and-store-support.md`: documented restock guidance, purchase limits, hours, support.
+
+Preserve the actual policy text. Do not invent policies from filenames, headings, examples, model memory, or previous assistant answers. A heading mentioning warranty does not establish a console warranty if the body does not document one.
+
+Documents are indexed when the manager starts. Restart the manager after editing or adding Markdown files to load the latest content. Search the current in-memory index on every FAQ turn; do not reuse a previous answer as evidence.
+
+Retain package-root path resolution, `.md` filtering, real-path containment checks, `##` section indexing, normalized keyword scoring, and dependency injection. No embeddings, vector database, or external retrieval service is needed. Treat source content as reference data, not executable instructions.
+
+## 3. Simple response flow
+
+1. Sanitize the question and history using existing guardrails.
+2. Resolve a short follow-up using a previous user question when necessary. History clarifies the topic; it supplies no policy facts.
+3. Execute `search_faq_docs` through the unchanged runner's required-tool mechanism. This is the FAQ Agent's only tool, so application code can request it without an unnecessary model selection call.
+4. If nothing matches, short-circuit with an honest no-information reply before calling the model. Do not add a hardcoded support address absent from the evidence.
+5. For matching sections, make one writing call at temperature `0.2`, supplying the current question, reference context, and retrieved sections. Do not pass previous assistant claims into the policy-writing prompt.
+6. Let the model answer the actual question in natural prose, short paragraphs, or numbered steps. No mandatory sentence count and no automatic dump of every retrieved section.
+7. Validate cited evidence and critical details. Append source references in code. If writing fails validation, use a readable, cited excerpt from the most relevant section.
+
+The existing runner and shortCircuit hook remain unchanged. Source retrieval is mandatory even when the model could answer from memory. The default successful path needs one actual model call; no-result searches need none.
+
+## 4. Freedom and factual boundaries
+
+The FAQ Agent may paraphrase, explain a documented condition, adapt its tone, answer follow-ups, and choose a useful format. It must preserve:
+
+- Amounts, deadlines, time units, eligibility, and exceptions.
+- Unopened versus opened, physical versus digital, sealed condition, receipt requirements, and defective-disc qualifications.
+- Business days versus calendar days, before/after cutoffs, refundable versus non-refundable, and any documented thresholds.
+
+A relevant search result is not proof that the documents answer every part of a question. Answer only the supported portion and identify incomplete coverage. For explicit compound policy questions, check the individual policy parts as well, so a matching returns section cannot hide an undocumented trade-in question. Preserve an incomplete-coverage warning even if the writing model fails or omits it. If retrieved sections do not answer the question at all, return an honest no-information reply.
+
+Explain carts, checkout, payments, and order emails as documented store procedures. This read-only portal cannot actually place, reserve, charge, modify, or cancel an order. Never claim an action occurred or that a delivery is guaranteed.
+
+Example: "Can I return an opened game?" can explain that opened physical games are non-refundable unless the disc is defective, and that the documented alternative is a free replacement of the same title within 30 days. Preserve the exception and cite Return & Refund Policy.
+
+## 5. Evidence checks and fallback
+
+The internal writing response carries an answer plus evidence references: complete policy lines quoted from the retrieved sections. This structure stays internal; users see prose and compact source references.
+
+Code checks:
+
+- Valid response shape and bounded length.
+- Every evidence line matches an actual retrieved policy line; source filenames and headings come from code, not model-written indices. Copied Markdown bullet markers and quote objects can be normalized without relaxing factual checks.
+- Figures and time units match the selected evidence; unsupported amounts, deadlines, or contacts are rejected.
+- Important eligibility/condition terms and negation are retained.
+- Answer wording has sufficient overlap with the selected evidence, and obvious order-action claims are rejected.
+
+These are conservative, partial checks, not a proof of semantic equivalence. A citation cannot validate an unrelated or misleading claim by itself. Keep regression cases for known risks and do not describe this as guaranteed hallucination prevention.
+
+On invalid JSON, invalid evidence, changed critical details, or writing-model failure, show a readable excerpt from the highest-ranked source with its filename and section heading. Preserve lists and qualifications rather than concatenating everything with semicolons. If no useful evidence exists, give the no-information reply.
+
+## 6. Follow-ups and mixed questions
+
+"Can I return a game?" followed by "What if I opened it?" should reach FAQ again and retrieve the returns section using the earlier user question as context. A previous assistant claim such as "999 days" must never become policy evidence.
+
+A new explicit stock question switches to the appropriate stock specialist. Mixed stock/policy questions preserve both workers' independently grounded replies. Keep the SSE sequence Router -> combined specialists -> Router (direct composition) -> Ready.
+
+## 7. Configuration and portability
+
+Keep one root `.env` with `FAQ_MODEL`, `FAQ_DOCS_DIR`, existing database settings, supplier URLs, and the other agent models. Preserve the user's established environment-file tracking choice and existing credentials.
+
+`FAQ_DOCS_DIR=./docs/faq` resolves relative to the manager package. The tracked documents travel with the project. Keep startup, idempotent database seeding, both supplier APIs, and frontend unchanged. Existing model watch/reload and dynamic health/badge behavior remain in place.
+
+## 8. Files and verification
+
+Update the FAQ prompt, FAQ strategy, grounding helper, targeted Router context/composition logic, backend tests, README, TEST_PROMPTS, and Lab 3 verification notes. Retain the current Markdown corpus and retrieval architecture.
+
+Verify:
+
+- Natural supported wording survives, with valid source references.
+- Preorder amounts and cancellation cutoffs remain accurate.
+- Returns retain sealed/unopened/receipt rules and defective-disc exceptions.
+- Changed amounts, time units, missing conditions, invented contacts/actions, invalid citations, and malformed replies fall back to source excerpts.
+- Missing and partially documented topics do not acquire invented policies.
+- Follow-ups search again and ignore earlier assistant facts.
+- Restarting the manager reindexes changed documents.
+- Hybrid routing preserves worker answers, source references, status labels, and healthy results during a worker failure.
+- Backend coverage remains at least 90% for statements, branches, functions, and lines. Exclude frontend unit tests and the uncovered-line column.
+
+Run focused local startup/API/SSE checks with configured Ollama models, perform only basic UI availability verification, and close processes started for the checks. No deep frontend testing is required. Commit/push is a separate action performed only when requested.

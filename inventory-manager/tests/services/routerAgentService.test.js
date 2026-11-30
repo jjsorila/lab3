@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRouterAgentService } from '../../src/services/routerAgent/routerAgentService.js';
 import { createRouterTools } from '../../src/tools/routerTools.js';
-import { buildRouterSystemPrompt, buildHybridSynthesisPrompt } from '../../src/services/routerAgent/prompt.js';
+import { buildRouterSystemPrompt } from '../../src/services/routerAgent/prompt.js';
 const inv = 'delegate_to_inventory_agent', sup = 'delegate_to_supplier_agent';
 const call = (name = inv, args = { query: 'stock' }) => ({ function: { name, arguments: args } });
 function setup() {
@@ -25,7 +25,7 @@ describe('router', () => {
     expect((await router.handleQuery('Tell me a joke')).reply).toContain('I can help with game inventory');
     ollamaService.chat.mockResolvedValue({ tool_calls: [], content: '999 copies' });
     expect(await router.handleQuery('our stock')).toMatchObject({ reply: 'Store: 3 units', routesUsed: [inv] });
-    expect(buildRouterSystemPrompt()).toContain('TOOL_RULES'); expect(buildHybridSynthesisPrompt()).toContain('GROUNDING_RULES');
+    expect(buildRouterSystemPrompt()).toContain('TOOL_RULES');
   });
   it('delegates one worker with dynamic status and forwards sanitized context', async () => {
     const { router, inventory, supplier, ollamaService, env } = setup();
@@ -45,7 +45,7 @@ describe('router', () => {
     supplier.handleQuery.mockClear(); ollamaService.chat.mockResolvedValue({ tool_calls: [call(sup), call(sup, { query: 'other' })] });
     await router.handleQuery('all supplier stock'); expect(supplier.handleQuery).toHaveBeenCalledTimes(1); expect(supplier.handleQuery.mock.lastCall[0]).toBe('all supplier stock');
   });
-  it('runs hybrid workers in parallel with one combined badge then router synthesis', async () => {
+  it('runs hybrid workers in parallel with one combined badge then direct composition', async () => {
     const { router, inventory, supplier, ollamaService } = setup();
     let release; const latch = new Promise((resolve) => { release = resolve; });
     inventory.handleQuery.mockImplementation(async (_query, _history, options) => { expect(options).not.toHaveProperty('onStatus'); await latch; return { reply: 'Store: 3 units', toolsUsed: ['stock'] }; });
@@ -57,13 +57,13 @@ describe('router', () => {
     expect(result).toMatchObject({ routesUsed: [inv, sup], toolsUsed: ['stock', 'supplier'] });
     expect(result.reply).toContain('source offline'); expect(result.reply).not.toContain('999');
     expect(onStatus.mock.calls.map(([event]) => event.label)).toEqual(['Router Agent - router', 'Inventory Agent + Supplier Agent - worker', 'Router Agent - router']);
-    expect(ollamaService.chat.mock.lastCall[0]).not.toHaveProperty('tools');
+    expect(ollamaService.chat).toHaveBeenCalledTimes(1);
   });
-  it('labels distinct models, preserves healthy worker data, and survives synthesis failure', async () => {
+  it('labels distinct models, preserves healthy worker data, without another model call', async () => {
     const { router, supplier, ollamaService } = setup(); supplier.model = 'other'; supplier.handleQuery.mockRejectedValue(new Error('offline'));
     ollamaService.chat.mockResolvedValueOnce({ tool_calls: [call(inv), call(sup)] }).mockRejectedValueOnce(new Error('synthesis offline'));
     const onStatus = vi.fn(); const result = await router.handleQuery('hybrid', [], { onStatus });
-    expect(result.synthesisUnavailable).toBe(true); expect(result.reply).toContain('Store: 3 units'); expect(result.reply).toContain('Supplier Agent is unavailable');
+    expect(ollamaService.chat).toHaveBeenCalledTimes(1); expect(result.reply).toContain('Store: 3 units'); expect(result.reply).toContain('Supplier Agent is unavailable');
     expect(onStatus.mock.calls[1][0]).toMatchObject({ model: 'worker, other', label: 'Inventory Agent (worker) + Supplier Agent (other)' });
   });
   it('handles a single failed worker and propagates cancellation', async () => {
@@ -176,8 +176,17 @@ describe('Lab 3 FAQ routing', () => {
     expect(inventory.handleQuery).toHaveBeenCalledTimes(1); release();
     const result = await pending;
     expect(result.routesUsed).toEqual([inv, faqRoute]);
-    expect(result.reply).toBe('GTA 6 has 3 units in stock; A $10 refundable deposit reserves a copy.');
+    expect(result.reply).toBe('Inventory Agent:\n\nGTA 6 has 3 units in stock.\n\nFAQ Agent:\n\nA $10 refundable deposit reserves a copy.');
+    expect(ollamaService.chat).toHaveBeenCalledTimes(1);
     expect(onStatus.mock.calls.map(([event]) => event.label)).toEqual(['Router Agent - router', 'Inventory Agent + FAQ Agent - worker', 'Router Agent - router']);
+  });
+  it('routes contextual policy follow-ups to FAQ and respects a new explicit stock topic', async () => {
+    const { router, ollamaService, faq } = withFaq();
+    ollamaService.chat.mockResolvedValue({ content: 'no route' });
+    const history = [{ role: 'user', content: 'Can I return a game?' }, { role: 'assistant', content: '999 days' }];
+    expect((await router.handleQuery('What if I opened it?', history)).routesUsed).toEqual([faqRoute]);
+    expect(faq.handleQuery.mock.lastCall[0]).toBe('What if I opened it?');
+    expect((await router.handleQuery('What about our GTA 6 stock?', history)).routesUsed).toEqual([inv]);
   });
   it('combines supplier priority with FAQ and supports all three workers', async () => {
     const { router, ollamaService } = withFaq();

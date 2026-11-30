@@ -48,3 +48,17 @@ it('loads only safe Markdown files, rejects traversal and escaped real paths, an
   expect(createFaqDocumentService({ docsDir: base, fsModule }).searchFaqDocs('shipping').found).toBe(true);
   expect(() => createFaqDocumentService({ docsDir: 'not-a-real-directory' })).toThrow();
 });
+
+it('reindexes updated Markdown on manager service creation while keeping the running index stable', () => {
+  let content = '## Returns\nSealed games may be returned within 14 days with a receipt.';
+  const fsModule = {
+    realpathSync: (file) => file,
+    readdirSync: () => [{ name: 'current.md', isFile: () => true }],
+    readFileSync: () => content
+  };
+  const first = createFaqDocumentService({ docsDir: './fixtures', fsModule });
+  content = '## Returns\nSealed games may be returned within 21 days with a receipt.';
+  expect(first.searchFaqDocs('returns').matches[0].content).toContain('14 days');
+  const restarted = createFaqDocumentService({ docsDir: './fixtures', fsModule });
+  expect(restarted.searchFaqDocs('returns').matches[0].content).toContain('21 days');
+});
