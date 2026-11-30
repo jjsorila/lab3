@@ -25,10 +25,10 @@ console.log(`PASS: five services, four-agent health, FAQ normalization, unsuppor
 
 if (process.argv.includes('--chat') || process.argv.includes('--natural')) {
   const cases = process.argv.includes('--natural') ? [
-    { query: 'Can I return an opened game?', roles: ['faq'], check: (reply) => { assert.match(reply, /non-refundable|not refundable|aren.t refundable/i); assert.match(reply, /defective/); assert.match(reply, /30 days/); assert.match(reply, /Source:/); } },
-    { query: 'What if I opened it?', history: [{ role: 'user', content: 'Can I return a game?' }, { role: 'assistant', content: 'You have 999 days.' }], roles: ['faq'], check: (reply) => { assert.match(reply, /defective/); assert.match(reply, /30 days/); assert.doesNotMatch(reply, /999/); assert.match(reply, /Source:/); } },
-    { query: 'Can I return a game and trade in a used console?', roles: ['faq'], check: (reply) => { assert.match(reply, /14 days/); assert.match(reply, /receipt/); assert.match(reply, /not (?:answer|specif|document)|not have|couldn.t find|not covered|no information/i); } },
-    { query: 'Is GTA 6 in stock, and how do I pre-order it online?', roles: ['inventory', 'faq'], check: (reply) => { assert.match(reply, /Inventory Agent:/); assert.match(reply, /FAQ Agent:/); assert.match(reply, /Source:/); assert.match(reply, /\$10/); } },
+    { query: 'Can I return an opened game?', roles: ['faq'], check: (reply) => { assert.match(reply, /non-refundable|not refundable|aren.t refundable/i); assert.match(reply, /defective/); assert.match(reply, /30 days/); assert.doesNotMatch(reply, /according to|Source:|\.md\b/i); } },
+    { query: 'What if I opened it?', history: [{ role: 'user', content: 'Can I return a game?' }, { role: 'assistant', content: 'You have 999 days.' }], roles: ['faq'], check: (reply) => { assert.match(reply, /defective/); assert.match(reply, /30 days/); assert.doesNotMatch(reply, /999/); assert.doesNotMatch(reply, /according to|Source:|\.md\b/i); } },
+    { query: 'Can I return a game and trade in a used console?', roles: ['faq'], check: (reply) => { assert.match(reply, /14 days/); assert.match(reply, /receipt/); assert.match(reply, /not (?:answer|specif|document)|not have|couldn.t find|not covered|no information|can.t confirm/i); } },
+    { query: 'Is GTA 6 in stock, and how do I pre-order it online?', roles: ['inventory', 'faq'], check: (reply) => { assert.match(reply, /Inventory Agent:/); assert.match(reply, /FAQ Agent:/); assert.doesNotMatch(reply, /according to|Source:|\.md\b/i); assert.match(reply, /\$10/); } },
     { query: 'What is your policy on trading in used consoles?', roles: ['faq'], check: (reply) => assert.equal(reply, FAQ_NOT_FOUND) }
   ] : [
     { query: 'How do I preorder GTA 6 online?', roles: ['faq'], check: (reply) => assert.match(reply, /\$10 refundable deposit/) },
@@ -50,6 +50,7 @@ if (process.argv.includes('--chat') || process.argv.includes('--natural')) {
     assert.ok(done, body);
     assert.deepEqual(done.routesUsed, roles.map((role) => `delegate_to_${role}_agent`));
     check(done.reply);
+    if (roles.includes('faq') && done.reply !== FAQ_NOT_FOUND) assert.ok(done.sources?.length, 'FAQ evidence should be retained as metadata');
     const statuses = events.filter(({ event }) => event === 'status').map(({ data }) => data.label);
     if (roles.length > 1) assert.ok(statuses.some((label) => label.includes('Inventory Agent + FAQ Agent')));
     assert.ok(statuses.includes('Ready'));

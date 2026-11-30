@@ -2,7 +2,7 @@
 
 ## Goal
 
-Extend the existing Inventory/Supplier Router architecture with an FAQ specialist that answers naturally from the current local Markdown documents. Give the model freedom over wording, explanation, and format while keeping documented policy facts and qualifications intact.
+Extend the existing Inventory/Supplier Router architecture with an FAQ specialist that answers naturally from the current local Markdown documents. Give the model freedom over wording, explanation, and format while keeping documented policy facts and qualifications intact. Answer like a helpful customer support agent: use common sense to understand the situation, explain a supported rule, and offer an appropriate next step. The FAQ is an internal reference, not a script to announce.
 
 Retrieval and citations reduce unsupported answers; neither low temperature nor citations guarantee that every paraphrase is correct. Use conservative checks and a readable source-excerpt fallback. Do not promise zero hallucinations.
 
@@ -18,7 +18,7 @@ Lab 3 extends Lab 2 by registering the **FAQ Agent** alongside the **Inventory A
                                          v
 +-----------------------------------------------------------------------------------+
 | Inventory Web Portal (inventory-fe :5173)                                         |
-| React UI: chat, backend-provided agent/model badges, source references             |
+| React UI: chat and backend-provided agent/model badges                            |
 +-----------------------------------------------------------------------------------+
                                          | GET /api/health
                                          | POST /api/chat (SSE)
@@ -72,7 +72,7 @@ Ports shown are defaults from the single root `.env`. All agents use the shared 
 | Router | `ROUTER_MODEL` | `qwen2.5:3b` | Delegate requests; directly compose labeled hybrid replies |
 | Inventory | `INVENTORY_MODEL` | `llama3.2:3b` | Verified internal stock and retail prices |
 | Supplier | `SUPPLIER_MODEL` | `llama3.2:3b` | Verified wholesale stock, quotes, and listed lead times |
-| FAQ | `FAQ_MODEL` | `llama3.2:3b` | Natural explanations from retrieved policy evidence, with checks and citations |
+| FAQ | `FAQ_MODEL` | `llama3.2:3b` | Natural explanations from retrieved policy evidence, with checks and internal evidence |
 
 Models can be changed independently in root `.env`. The default shared worker model avoids requiring three different specialist models. Model-loading and response times depend on the machine.
 
@@ -81,7 +81,7 @@ Models can be changed independently in root `.env`. The default shared worker mo
 1. The UI sends the question and recent history to the manager. The Router selects Inventory, Supplier, FAQ, or a combination from `agentRegistry`.
 2. Selected workers run in parallel when needed. Inventory reads PostgreSQL through its API; Supplier reads the appropriate local supplier APIs; FAQ searches the current Markdown index.
 3. FAQ follow-ups use previous user questions to resolve references, then retrieve again. No matches return an honest no-information reply without a writing-model call.
-4. With FAQ evidence, one writing call explains the supported policy naturally. Code checks quotes, figures, units, and key conditions, attaches source references, and uses a cited excerpt when writing fails checks.
+4. With FAQ evidence, one writing call explains the supported policy naturally. Code checks quotes, figures, units, and key conditions, keeps source references in metadata, and uses direct policy text when writing fails checks.
 5. A single worker's answer returns directly. For a hybrid request, the Router preserves labeled worker replies without another model merge. SSE updates the active-agent badge and delivers the answer.
 
 The FAQ index loads from `inventory-manager/docs/faq/` at manager startup. Restart the manager after editing documents. The hybrid badge sequence is Router -> combined specialists -> Router (composition) -> Ready.
@@ -117,7 +117,7 @@ Retain package-root path resolution, `.md` filtering, real-path containment chec
 4. If nothing matches, short-circuit with an honest no-information reply before calling the model. Do not add a hardcoded support address absent from the evidence.
 5. For matching sections, make one writing call at temperature `0.2`, supplying the current question, reference context, and retrieved sections. Do not pass previous assistant claims into the policy-writing prompt.
 6. Let the model answer the actual question in natural prose, short paragraphs, or numbered steps. No mandatory sentence count and no automatic dump of every retrieved section.
-7. Validate cited evidence and critical details. Append source references in code. If writing fails validation, use a readable, cited excerpt from the most relevant section.
+7. Validate cited evidence and critical details. Keep source references in internal response metadata. If writing fails validation, use readable policy text from the most relevant section, without attribution headers or source labels.
 
 The existing runner and shortCircuit hook remain unchanged. Source retrieval is mandatory even when the model could answer from memory. The default successful path needs one actual model call; no-result searches need none.
 
@@ -129,6 +129,8 @@ The FAQ Agent may paraphrase, explain a documented condition, adapt its tone, an
 - Unopened versus opened, physical versus digital, sealed condition, receipt requirements, and defective-disc qualifications.
 - Business days versus calendar days, before/after cutoffs, refundable versus non-refundable, and any documented thresholds.
 
+Common sense may guide tone, a clarifying question, or an explanation of a documented rule. It must not create policy exceptions, approve refunds, invent stock, or promise an order action.
+
 A relevant search result is not proof that the documents answer every part of a question. Answer only the supported portion and identify incomplete coverage. For explicit compound policy questions, check the individual policy parts as well, so a matching returns section cannot hide an undocumented trade-in question. Preserve an incomplete-coverage warning even if the writing model fails or omits it. If retrieved sections do not answer the question at all, return an honest no-information reply.
 
 Explain carts, checkout, payments, and order emails as documented store procedures. This read-only portal cannot actually place, reserve, charge, modify, or cancel an order. Never claim an action occurred or that a delivery is guaranteed.
@@ -137,7 +139,7 @@ Example: "Can I return an opened game?" can explain that opened physical games a
 
 ## 5. Evidence checks and fallback
 
-The internal writing response carries an answer plus evidence references: complete policy lines quoted from the retrieved sections. This structure stays internal; users see prose and compact source references.
+The internal writing response carries an answer plus evidence references: complete policy lines quoted from the retrieved sections. This structure stays internal; users see direct customer-support prose. Sources stay in response metadata rather than the chat text.
 
 Code checks:
 
@@ -147,9 +149,9 @@ Code checks:
 - Important eligibility/condition terms and negation are retained.
 - Answer wording has sufficient overlap with the selected evidence, and obvious order-action claims are rejected.
 
-These are conservative, partial checks, not a proof of semantic equivalence. A citation cannot validate an unrelated or misleading claim by itself. Keep regression cases for known risks and do not describe this as guaranteed hallucination prevention.
+These are conservative, partial checks, not a proof of semantic equivalence. An internal evidence reference cannot validate an unrelated or misleading claim by itself. Keep regression cases for known risks and do not describe this as guaranteed hallucination prevention.
 
-On invalid JSON, invalid evidence, changed critical details, or writing-model failure, show a readable excerpt from the highest-ranked source with its filename and section heading. Preserve lists and qualifications rather than concatenating everything with semicolons. If no useful evidence exists, give the no-information reply.
+On invalid JSON, invalid evidence, changed critical details, or writing-model failure, show a readable excerpt from the highest-ranked source while retaining its filename and section heading internally. Preserve lists and qualifications rather than concatenating everything with semicolons. If no useful evidence exists, give the no-information reply.
 
 ## 6. Follow-ups and mixed questions
 
@@ -169,7 +171,7 @@ Update the FAQ prompt, FAQ strategy, grounding helper, targeted Router context/c
 
 Verify:
 
-- Natural supported wording survives, with valid source references.
+- Natural customer-support wording survives; source references remain internal, without "according to", "Source:", file names, or retrieval language in chat.
 - Preorder amounts and cancellation cutoffs remain accurate.
 - Returns retain sealed/unopened/receipt rules and defective-disc exceptions.
 - Changed amounts, time units, missing conditions, invented contacts/actions, invalid citations, and malformed replies fall back to source excerpts.

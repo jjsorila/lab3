@@ -4,7 +4,7 @@ import { buildFaqSystemPrompt } from './prompt.js';
 import { faqSearchQuery, renderFaqAnswer } from './grounding.js';
 import { hasFaqIntent } from '../routerAgent/routing.js';
 
-export const FAQ_NOT_FOUND = "I couldn't find an answer to that in the store FAQ documents.";
+export const FAQ_NOT_FOUND = "I don't have a confirmed policy for that. Please check with the store team before making arrangements.";
 export function createFaqAgentService({ ollamaService, agentRunner, tools, model, env = process.env, guardrails = createGuardrailsService() }) {
   return {
     id: 'faq_agent', name: 'FAQ Agent',

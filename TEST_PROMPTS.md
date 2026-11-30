@@ -14,9 +14,9 @@ Start with `npm start`; existing supplier catalogs and inventory remain in use.
 | Check our stock and supplier stock plus the return policy | All three workers, one combined badge, then Router composition and Ready |
 | Change FAQ_MODEL in root .env, save, then restore it | Manager restarts; health and existing UI polling expose the new model without rebuilding the frontend |
 
-For a follow-up, ask "Can I return a game?" then "What if I opened it?"; expect fresh returns retrieval and the defective-disc exception with a source reference. Ask "Can I return a game and trade in a used console?"; the answer must explain only documented returns and identify incomplete coverage. Ordering answers describe store procedures without claiming this portal can place an order.
+For a follow-up, ask "Can I return a game?" then "What if I opened it?"; expect fresh returns retrieval and the defective-disc exception in a direct customer-support tone, without "according to" or source labels. Ask "Can I return a game and trade in a used console?"; the answer must explain only documented returns and identify incomplete coverage. Ordering answers describe store procedures without claiming this portal can place an order.
 
-FAQ labels follow `Router Agent - {ROUTER_MODEL}` → `FAQ Agent - {FAQ_MODEL}` → `Ready`; inventory plus FAQ uses `Inventory Agent + FAQ Agent - llama3.2:3b` with default shared models. These are fictional lab policies. Automated backend checks are `npm run test:coverage`; frontend unit tests remain excluded.
+FAQ labels follow `Router Agent - {ROUTER_MODEL}` → `FAQ Agent - {FAQ_MODEL}` → `Ready`; inventory plus FAQ uses `Inventory Agent + FAQ Agent - llama3.2:3b` with default shared models. Evidence remains available in API metadata, while chat replies omit source labels, filenames, and retrieval explanations. These are fictional lab policies. Automated backend checks are `npm run test:coverage`; frontend unit tests remain excluded.
 
 ## Lab 2 routing and suppliers
 

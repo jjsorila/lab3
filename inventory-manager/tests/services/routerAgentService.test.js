@@ -188,6 +188,16 @@ describe('Lab 3 FAQ routing', () => {
     expect(faq.handleQuery.mock.lastCall[0]).toBe('What if I opened it?');
     expect((await router.handleQuery('What about our GTA 6 stock?', history)).routesUsed).toEqual([inv]);
   });
+  it('retains FAQ evidence as metadata when composing a hybrid customer reply', async () => {
+    const { router, faq, ollamaService } = withFaq();
+    const source = { source: 'returns.md', heading: 'Returns' };
+    faq.handleQuery.mockResolvedValue({ reply: 'Please keep your receipt for a return.', toolsUsed: ['search_faq_docs'], sources: [source, source] });
+    ollamaService.chat.mockResolvedValue({ content: 'no route' });
+    const result = await router.handleQuery('Check our stock and the return policy');
+    expect(result.sources).toEqual([source]);
+    expect(result.reply).toContain('Please keep your receipt');
+    expect(result.reply).not.toMatch(/Source:|returns\.md|according to/i);
+  });
   it('combines supplier priority with FAQ and supports all three workers', async () => {
     const { router, ollamaService } = withFaq();
     ollamaService.chat.mockResolvedValue({ content: 'free text' });

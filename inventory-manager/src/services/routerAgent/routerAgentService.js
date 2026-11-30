@@ -95,7 +95,8 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       await routerStatus();
       signal?.throwIfAborted();
       const reply = results.map((result, index) => workers[index].name + ':\n\n' + result.reply).join('\n\n');
-      return { reply, toolsUsed, routesUsed };
+      const sources = [...new Map(results.flatMap((result) => result.sources || []).map((source) => [`${source.source}:${source.heading}`, source])).values()];
+      return { reply, toolsUsed, routesUsed, ...(sources.length ? { sources } : {}) };
     }
   };
   return agent;
