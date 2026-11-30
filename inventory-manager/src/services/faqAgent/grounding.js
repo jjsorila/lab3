@@ -6,7 +6,7 @@ const units = (text) => [...text.matchAll(/\d+(?:\.\d+)?[ -]*(?:business\s+)?(da
 const negative = /\b(not|cannot|can't|aren['’]t|isn['’]t|non-refundable|nonrefundable|never)\b/i;
 const conditions = [/\bunopened\b/i, /\bopened\b/i, /\bsealed\b/i, /\breceipt\b/i, /\bdefect\w*\b/i, /\bphysical games?\b/i, /\bdigital\b/i, /\bbusiness\b/i, /\brefundable\b/i, /\bwithin\b/i, /\b(unless|if)\b/i, /\bbefore\b/i, /\bafter\b/i, /\bonce\b/i, /\bover\b/i, /\bunder\b/i, /\bup to\b/i, /\bsame title\b/i];
 const sourcesFor = (matches) => [...new Map(matches.map(({ source, heading }) => [`${source}:${heading}`, { source, heading }])).values()];
-export const FAQ_PARTIAL = "I can't confirm the other part of your question. Please check with the store team before making arrangements.";
+export const FAQ_PARTIAL = "Please check with the store team about the part I can't confirm.";
 const formatPolicy = (lines, numbered = false) => numbered ? lines.map((line, index) => `${index + 1}. ${line}`).join('\n') : lines.join('\n\n');
 export function faqExcerpt(matches) {
   if (!matches.length) return '';

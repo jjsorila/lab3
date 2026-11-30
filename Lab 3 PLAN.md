@@ -123,6 +123,8 @@ The existing runner and shortCircuit hook remain unchanged. Source retrieval is 
 
 ## 4. Freedom and factual boundaries
 
+Keep replies short and meaningful. Lead with the answer, usually in 1-3 short sentences for a simple question. Use brief steps or a compact list only when useful. Skip introductions, repeated facts, generic closing offers, and unrelated policies. This is a flexible preference, not a hard sentence limit: preserve relevant eligibility, amounts, deadlines, and exceptions. Choose the smallest set of complete evidence lines needed to answer.
+
 The FAQ Agent may paraphrase, explain a documented condition, adapt its tone, answer follow-ups, and choose a useful format. It must preserve:
 
 - Amounts, deadlines, time units, eligibility, and exceptions.
