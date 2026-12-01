@@ -115,15 +115,15 @@ Retain package-root path resolution, `.md` filtering, real-path containment chec
 2. Resolve a short follow-up using a previous user question when necessary. History clarifies the topic; it supplies no policy facts.
 3. Execute `search_faq_docs` through the unchanged runner's required-tool mechanism. This is the FAQ Agent's only tool, so application code can request it without an unnecessary model selection call.
 4. If nothing matches, short-circuit with an honest no-information reply before calling the model. Do not add a hardcoded support address absent from the evidence.
-5. For matching sections, make one writing call at temperature `0.2`, supplying the current question, reference context, and retrieved sections. Do not pass previous assistant claims into the policy-writing prompt.
+5. Focus matching sections on complete policy lines that overlap the resolved question. Keep all equally relevant lines and their attached qualifications. Preserve complete numbered procedures. Retain separate topics for compound questions. Then make one writing call at temperature `0.2`, supplying the current question, reference context, and retrieved sections. Do not pass previous assistant claims into the policy-writing prompt.
 6. Let the model answer the actual question in natural prose, short paragraphs, or numbered steps. No mandatory sentence count and no automatic dump of every retrieved section.
-7. Validate cited evidence and critical details. Keep source references in internal response metadata. If writing fails validation, use readable policy text from the most relevant section, without attribution headers or source labels.
+7. Validate cited evidence and critical details. Keep source references in internal response metadata. If writing fails validation, use the selected complete policy statements as a readable fallback, keeping source references in metadata.
 
 The existing runner and shortCircuit hook remain unchanged. Source retrieval is mandatory even when the model could answer from memory. The default successful path needs one actual model call; no-result searches need none.
 
 ## 4. Freedom and factual boundaries
 
-Keep replies short and meaningful. Lead with the answer, usually in 1-3 short sentences for a simple question. Use brief steps or a compact list only when useful. Skip introductions, repeated facts, generic closing offers, and unrelated policies. This is a flexible preference, not a hard sentence limit: preserve relevant eligibility, amounts, deadlines, and exceptions. Choose the smallest set of complete evidence lines needed to answer.
+Keep replies short and meaningful. Lead with the answer, aiming for 1-2 short sentences for a simple question. Use brief steps or a compact list only when useful. Skip introductions, repeated facts, generic closing offers, and unrelated policies. This is a flexible preference, not a hard sentence limit: preserve relevant eligibility, amounts, deadlines, and exceptions. Choose the smallest set of complete evidence lines needed to answer.
 
 The FAQ Agent may paraphrase, explain a documented condition, adapt its tone, answer follow-ups, and choose a useful format. It must preserve:
 
@@ -153,7 +153,7 @@ Code checks:
 
 These are conservative, partial checks, not a proof of semantic equivalence. An internal evidence reference cannot validate an unrelated or misleading claim by itself. Keep regression cases for known risks and do not describe this as guaranteed hallucination prevention.
 
-On invalid JSON, invalid evidence, changed critical details, or writing-model failure, show a readable excerpt from the highest-ranked source while retaining its filename and section heading internally. Preserve lists and qualifications rather than concatenating everything with semicolons. If no useful evidence exists, give the no-information reply.
+On invalid JSON, invalid evidence, changed critical details, or writing-model failure, return the focused policy statements. When quoted evidence has already been verified, use those selected quotes. Otherwise, use the question-focused statements from the retrieved sections. Keep their source filenames and headings in metadata. Preserve complete procedures and qualifications. Broad or compound policy questions may require several statements. If no useful evidence exists, give the no-information reply.
 
 ## 6. Follow-ups and mixed questions
 
@@ -176,7 +176,10 @@ Verify:
 - Natural customer-support wording survives; source references remain internal, without "according to", "Source:", file names, or retrieval language in chat.
 - Preorder amounts and cancellation cutoffs remain accurate.
 - Returns retain sealed/unopened/receipt rules and defective-disc exceptions.
-- Changed amounts, time units, missing conditions, invented contacts/actions, invalid citations, and malformed replies fall back to source excerpts.
+- Changed amounts, time units, missing conditions, invented contacts/actions, invalid citations, and malformed replies fall back to the selected complete policy statements.
+- An opened-game question retains the defective-disc exception, same-title restriction, and 30-day limit while omitting the separate unopened-game rule.
+- A standard-shipping question retains its business-day estimate and attached free-shipping condition while omitting unrelated express and pickup rules.
+- Complete numbered procedures survive evidence selection. Simple answers aim for one or two short sentences, with extra detail when required for correctness.
 - Missing and partially documented topics do not acquire invented policies.
 - Follow-ups search again and ignore earlier assistant facts.
 - Restarting the manager reindexes changed documents.
